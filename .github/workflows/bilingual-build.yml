@@ -26,7 +26,7 @@ jobs:
           /tmp/test_i18n
           cc -std=c11 -O2 -Wall -Wextra tests/test_transmission.c -lm -o /tmp/test_transmission
           /tmp/test_transmission
-          c++ -std=c++17 -O2 -Wall -Wextra tests/test_solt.cpp -o /tmp/test_solt
+          c++ -std=c++17 -O2 -Wall -Wextra tests/test_solt.cpp common.cpp -o /tmp/test_solt
           /tmp/test_solt
       - name: Build SAA-2N firmware
         run: |
