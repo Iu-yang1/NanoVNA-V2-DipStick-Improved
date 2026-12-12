@@ -1,0 +1,79 @@
+name: Generate upstream PR screenshots
+on:
+  push:
+    branches: [docs/bilingual-pr-preview]
+    paths: [.github/workflows/pr-preview.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  screenshots:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Verify source matches released firmware
+        run: |
+          git diff --exit-code 3072e94082795b8ea032242995cdad135f598db0 HEAD -- dt tools build-saa2n.sh Makefile
+      - name: Install build and emulator tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-dev python3-pil fonts-noto-cjk python3-unicorn
+      - name: Build released source
+        run: |
+          ./build-saa2n.sh
+          test "$(stat -c %s binary.bin)" -eq 173020
+      - name: Capture released firmware UI
+        run: |
+          mkdir -p doc/pr-preview
+          python3 tools/emu/emu_dt.py binary.bin binary.elf doc/pr-preview 'ASSERT_LANG:0,SHOT:main-en,P:120:256,SHOT:settings-en,P:120:307,ASSERT_LANG:1,ASSERT_SAVED:1,SHOT:settings-zh,RESTART,ASSERT_LANG:1,SHOT:main-zh,LONG,SHOT:antenna-check-zh,LONG,P:120:112,SHOT:tune-zh,LONG,P:120:220,SHOT:calibration-zh,LONG,P:120:290,SHOT:advanced-zh'
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          names = ['main-en','settings-en','settings-zh','main-zh','antenna-check-zh','tune-zh','calibration-zh','advanced-zh']
+          files = [Path('doc/pr-preview') / (n + '.png') for n in names]
+          for p in files:
+              with Image.open(p) as im:
+                  assert im.size == (320, 480), (p, im.size)
+                  assert len(im.getcolors(320*480)) > 8, p
+          assert len({p.read_bytes() for p in files}) == len(files)
+          PY
+      - name: Save provenance
+        run: |
+          (cd doc/pr-preview && sha256sum *.png > SHA256SUMS.txt)
+          cat > doc/pr-preview/README.md <<'EOF'
+          # Upstream PR screenshot preview
+          
+          Actual 320 × 480 framebuffer output from tools/emu/emu_dt.py running the ARM firmware of V2-0.6-bilingual.1 (3072e94082795b8ea032242995cdad135f598db0).
+          Hardware-facing LCD, flash and RF operations are emulated. No live RF measurement or device photograph is represented.
+          
+          | English main menu | Simplified Chinese main menu |
+          | --- | --- |
+          | ![English main menu](main-en.png) | ![Chinese main menu](main-zh.png) |
+          
+          | English settings | Simplified Chinese settings |
+          | --- | --- |
+          | ![English settings](settings-en.png) | ![Chinese settings](settings-zh.png) |
+          
+          | Antenna Check (no live RF) | Tune Mode (no live RF) |
+          | --- | --- |
+          | ![Antenna Check](antenna-check-zh.png) | ![Tune Mode](tune-zh.png) |
+          
+          | Calibration | Advanced |
+          | --- | --- |
+          | ![Calibration](calibration-zh.png) | ![Advanced](advanced-zh.png) |
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-pr-screenshots
+          path: doc/pr-preview/
+          if-no-files-found: error
+      - name: Store images on preview branch only
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add doc/pr-preview/
+          git commit -m 'Capture released bilingual firmware screens in ARM emulator [skip ci]'
+          git push origin HEAD:docs/bilingual-pr-preview
