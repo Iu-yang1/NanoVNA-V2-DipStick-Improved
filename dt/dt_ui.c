@@ -47,7 +47,7 @@ void lcd_set_flip(bool flip);
 #define DT_THEME_IDX     ((DT_CFG_THEME & 0x0F) % DT_THEME_COUNT)
 #define DT_COAX_IDX      ((DT_CFG_THEME >> 4) % DT_COAX_COUNT)
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV, V_TX, V_TX_MENU, V_CAL_KIND };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV, V_TX, V_TX_MENU, V_CAL_KIND, V_TX_EXTRA, V_TX_ANALYSIS, V_TX_SLOT };
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -167,11 +167,11 @@ static struct {
   uint8_t view, sel, group;
   uint8_t cal_range;               // 0..2 presets, 3 = this band only
   uint8_t cal_step, cal_done, cal_warn, cal_busy, cal_save_bad, cal_total, cal_tx;
-  uint8_t tx_fmt, tx_dual, tx_aperture, tx_avg, tx_hold, tx_mark, tx_delta_on, tx_ref, tx_drop, tx_key;
+  uint8_t tx_fmt, tx_dual, tx_aperture, tx_avg, tx_hold, tx_mark, tx_delta_on, tx_ref, tx_drop, tx_key, tx_single, tx_slot, tx_norm;
   uint16_t tx_mk, tx_mk2, tx_n;
   int32_t tx_delay;
   freq_t tx_lo, tx_hi;
-  float tx_reference[DT_CHART_MAX];
+  int16_t tx_reference[SWEEP_POINTS_MAX];
   dt_result_t res;
   // multi-band scan
   uint8_t multi_group, multi_busy, multi_n;
@@ -402,8 +402,10 @@ static void dt_saved_text(char *t, const dt_saved_t *r) {
 //------------------------------------------------------------------------------
 static const char *const tx_formats[TX_FORMATS]={"Log Magnitude","Phase","Linear Magnitude","Unwrapped Phase","Group Delay","Real","Imaginary"};
 static const char *const tx_units[TX_FORMATS]={"dB","deg","","deg","ns","",""};
-static const char *const tx_menu[]={"Start frequency","Stop frequency","Points","Averaging","Format","Dual trace","Delay aperture","Peak","Minimum","Delta marker","Bandwidth threshold","Electrical delay","Calibration"};
+static const char *const tx_menu[]={"Start frequency","Stop frequency","Points","Averaging","Format","Dual trace","Delay aperture","Peak","Minimum","Delta marker","Bandwidth threshold","Electrical delay","More"};
 #define TX_MENU_COUNT 13
+static const char *const tx_extra[]={"Center frequency","Span","Single sweep","Store reference","Reference trace","Normalize","Analysis","Calibration"};
+#define TX_EXTRA_COUNT 8
 static bool dt_tx_cal(void) {
   return (cal_status & (CALSTAT_APPLY|CALSTAT_THRU|CALSTAT_SOL))==(CALSTAT_APPLY|CALSTAT_THRU|CALSTAT_SOL)
     && cal_frequency0<=U.tx_lo && cal_frequency1>=U.tx_hi;
@@ -421,9 +423,10 @@ static void dt_tx_apply(void) {
   if(slot>=0 && load_properties(slot))slot=-1;
   set_sweep_points(U.tx_n);
   set_sweep_frequency(ST_START,U.tx_lo);set_sweep_frequency(ST_STOP,U.tx_hi);
-  if(slot<0)cal_status=0;
   dt_tx_average(U.tx_avg);dt_tx_delay(U.tx_delay);
-  U.have=false;U.tx_hold=0;U.tx_mk=U.tx_n/2;U.tx_delta_on=0;U.tx_ref=0;
+  if(slot<0)cal_status=0;
+  dt_tx_capture(true,false);
+  U.have=false;U.tx_hold=0;U.tx_single=0;U.tx_mk=U.tx_n/2;U.tx_delta_on=0;U.tx_ref=0;U.tx_norm=0;
 }
 static void dt_tx_open(void){
   if(!U.tx_n){U.tx_n=SWEEP_POINTS_MAX;U.tx_avg=1;U.tx_aperture=1;U.tx_drop=3;
@@ -655,32 +658,79 @@ static void dt_build_model(void) {
     M.items[6].value=U.tx_aperture==1?"1":U.tx_aperture==2?"2":U.tx_aperture==4?"4":"8";
     M.items[9].value=U.tx_delta_on?"ON":"OFF";M.items[10].value=v[4];
     M.items[11].value=U.tx_delay==0?"0 ps":U.tx_delay==1000?"1 ns":U.tx_delay==10000?"10 ns":"100 ns";
-    M.items[12].value=dt_tx_cal()?"SOLT (T/R)":"THRU needed";
+    M.items[12].value=NULL;
     M.note="Select a setting. Hold the jog to return.";
     dt_set_keys("UP","DOWN","BACK","SELECT");break;
+  }
+  case V_TX_EXTRA: {
+    static char v[2][24];
+    M.screen=DT_SCR_LIST;M.title="Transmission";M.n_items=TX_EXTRA_COUNT;
+    for(int i=0;i<TX_EXTRA_COUNT;i++)M.items[i].label=tx_extra[i];
+    dt_fmt_freq(v[0],U.tx_lo+(U.tx_hi-U.tx_lo)/2);dt_fmt_freq(v[1],U.tx_hi-U.tx_lo);
+    M.items[0].value=v[0];M.items[1].value=v[1];M.items[4].value=U.tx_ref==2?"ON":"OFF";
+    M.items[5].value=U.tx_norm?"ON":"OFF";M.items[7].value=dt_tx_cal()?"SOLT (T/R)":"THRU needed";
+    dt_set_keys("UP","DOWN","BACK","SELECT");break;
+  }
+  case V_TX_SLOT: {
+    static char lab[SAVEAREA_MAX][10], val[SAVEAREA_MAX][32];
+    M.screen=DT_SCR_LIST;M.title="Save calibration";M.n_items=SAVEAREA_MAX;
+    for(int i=0;i<SAVEAREA_MAX;i++){
+      strcpy(lab[i],"SLOT ");dt_fmt_uint(lab[i]+5,i+1);M.items[i].label=lab[i];
+      const properties_t *p=get_properties(i);
+      if(p){char *q=dt_fmt_freq(val[i],p->_cal_frequency0);q=dt_cat(q,"-");dt_fmt_freq(q,p->_cal_frequency1);M.items[i].value=val[i];}
+      else M.items[i].value="empty";
+    }
+    M.note="Selected slot will be replaced.";
+    dt_set_keys("UP","DOWN","BACK","START");break;
+  }
+  case V_TX_ANALYSIS: {
+    static const char *const labels[]={"Peak","Center frequency","Bandwidth","Loaded Q","Insertion loss","Group Delay","Passband ripple","Stopband rejection"};
+    static char val[8][24];
+    M.screen=DT_SCR_LIST;M.title="Analysis";M.n_items=8;
+    for(int i=0;i<8;i++){M.items[i].label=labels[i];M.items[i].value="--";}
+    if(U.have&&sweep_points>=2){
+      int n=sweep_points,k=U.tx_mk<n?U.tx_mk:n-1;
+      float df=getFrequencyStep();tx_result_t a=tx_analyze(measured[1],n,U.tx_mark?k:-1,U.tx_drop);
+      dt_cat(dt_fmt_fixed(val[0],a.peak,2)," dB");M.items[0].value=val[0];
+      if(a.edges==3){float bw=(a.right-a.left)*df,fc=U.tx_lo+(a.left+a.right)*0.5f*df;dt_fmt_freq(val[1],(uint32_t)fc);dt_fmt_freq(val[2],(uint32_t)bw);M.items[1].value=val[1];M.items[2].value=val[2];if(bw>0&&U.tx_drop==3&&fc/bw<1e7f){dt_fmt_fixed(val[3],fc/bw,2);M.items[3].value=val[3];}}
+      dt_cat(dt_fmt_fixed(val[4],-tx_db(measured[1][k]),2)," dB");M.items[4].value=val[4];
+      float gd=tx_value(measured[1],n,k,TX_DELAY,U.tx_aperture,df);
+      if(tx_finite(gd)&&fabsf(gd)<1e7f){dt_cat(dt_fmt_fixed(val[5],gd,2)," ns");M.items[5].value=val[5];}
+      if(U.tx_delta_on){int l=U.tx_mk2<n?U.tx_mk2:n-1,h=k;if(l>h){int t=l;l=h;h=t;}float max=-150,min=150;
+        for(int i=l;i<=h;i++){float d=tx_db(measured[1][i]);if(d>max)max=d;if(d<min)min=d;}
+        dt_cat(dt_fmt_fixed(val[6],max-min,2)," dB");M.items[6].value=val[6];
+        dt_cat(dt_fmt_fixed(val[7],a.peak-max,2)," dB");M.items[7].value=val[7];}
+    }
+    M.note="Ripple and rejection use the interval between markers.";
+    dt_set_keys("BACK",NULL,NULL,NULL);break;
   }
   case V_TX: {
     M.screen=DT_SCR_TX;M.title="Transmission";M.z75=0;
     M.f0=U.tx_lo;M.f1=U.tx_hi;M.tx_points=U.tx_n;
     M.tx_format=tx_formats[U.tx_fmt];M.tx_unit=tx_units[U.tx_fmt];M.tx_fmt=U.tx_fmt;
     M.tx_status=dt_tx_cal()?((cal_status&CALSTAT_ENHANCED_RESPONSE)?"SOLT ER":"SOLT (T/R)"):"THRU needed";
-    M.tx_dual=U.tx_dual && U.tx_fmt==TX_DB;M.tx_hold=U.tx_hold;
+    M.tx_dual=U.tx_dual && U.tx_fmt==TX_DB && !U.tx_norm;M.tx_hold=U.tx_hold;M.tx_delta_on=U.tx_delta_on;M.tx_norm=U.tx_norm && U.tx_fmt==TX_DB;
     if(U.have && sweep_points>=2) {
       int n=sweep_points,k=U.tx_mk<n?U.tx_mk:n-1;
       float df=getFrequencyStep();
-      tx_result_t a=tx_analyze(measured[1],n,-1,U.tx_drop);
+      tx_result_t a=tx_analyze(measured[1],n,U.tx_mark?k:-1,U.tx_drop);
       M.tx_peak=a.peak;M.tx_min=a.minimum;M.tx_edges=a.edges;M.tx_ripple=a.ripple;
       M.tx_bw=(a.right-a.left)*df;M.tx_center=U.tx_lo+(a.left+a.right)*0.5f*df;
       M.mk_f=getFrequency(k);M.tx_value=tx_value(measured[1],n,k,U.tx_fmt,U.tx_aperture,df);
       M.tx_valid=tx_finite(M.tx_value);M.tx_other=tx_db(measured[0][k]);
-      M.tx_delta=U.tx_delta_on?M.tx_value-tx_value(measured[1],n,U.tx_mk2<n?U.tx_mk2:n-1,U.tx_fmt,U.tx_aperture,df):0;
+      if(M.tx_norm)M.tx_value-=U.tx_reference[k]*0.01f;
+      int k2=U.tx_mk2<n?U.tx_mk2:n-1;
+      M.tx_delta=U.tx_delta_on?M.tx_value-tx_value(measured[1],n,k2,U.tx_fmt,U.tx_aperture,df)+(M.tx_norm?U.tx_reference[k2]*0.01f:0):0;
       M.chart_n=n<DT_CHART_MAX?n:DT_CHART_MAX;M.mk=k*(M.chart_n-1)/(n-1);
+      float phase=tx_phase(measured[1][0]);int prev=0;
+      M.tx_ref=U.tx_ref==2 && U.tx_fmt==TX_DB && !M.tx_dual && !M.tx_norm;
       for(int i=0;i<M.chart_n;i++){
         int j=i*(n-1)/(M.chart_n-1);
-        M.ca[i]=tx_value(measured[1],n,j,U.tx_fmt,U.tx_aperture,df);
-        M.cb[i]=tx_db(measured[0][j]);
+        if(U.tx_fmt==TX_UNWRAP){while(prev<j){phase+=tx_diff(measured[1][prev],measured[1][prev+1]);prev++;}M.ca[i]=phase*57.2957795f;}
+        else M.ca[i]=tx_value(measured[1],n,j,U.tx_fmt,U.tx_aperture,df);
+        if(M.tx_norm)M.ca[i]-=U.tx_reference[j]*0.01f;
+        M.cb[i]=M.tx_ref?U.tx_reference[j]*0.01f:tx_db(measured[0][j]);
       }
-      if(U.tx_ref && U.tx_fmt==TX_DB && !M.tx_dual){M.tx_ref=1;memcpy(M.cb,U.tx_reference,M.chart_n*sizeof(float));}
     }
     dt_set_keys("FORMAT",U.tx_hold?"RUN":"HOLD",dt_tx_cal()?"ER":"CAL","MENU");
     M.keys[4]="BACK";break;
@@ -928,7 +978,8 @@ static void dt_build_model(void) {
   }
   case V_KEYPAD:
     M.screen = DT_SCR_KEYPAD; M.title = "ENTER FREQUENCY";
-    if(U.tx_key) M.title=U.tx_key==1?"Start frequency":"Stop frequency";
+    if(U.tx_key) M.title=tx_extra[U.tx_key==3?0:1];
+    if(U.tx_key==1||U.tx_key==2)M.title=tx_menu[U.tx_key-1];
     M.kp_text = U.kp;
     M.kp_err = U.kp_err;
     dt_set_keys("BACK", "kHz", "MHz", NULL);
@@ -1009,9 +1060,10 @@ bool dt_ui_draw(uint16_t redraw) {
   if (!U.active) return false;
   if (redraw & REDRAW_PLOT) {            // a sweep finished
     if (U.view==V_TX && U.tx_hold) return true;
-    if (U.view!=V_TX) dt_analyze(&U.res);
+    if (U.view!=V_TX && U.view!=V_TX_MENU && U.view!=V_TX_EXTRA && U.view!=V_TX_ANALYSIS) dt_analyze(&U.res);
     U.have = true;
-    if(U.view==V_TX)U.dirty=true;
+    if(U.view==V_TX||U.view==V_TX_ANALYSIS)U.dirty=true;
+    if(U.tx_single && (U.view==V_TX||U.view==V_TX_ANALYSIS)){U.tx_single=0;U.tx_hold=1;dt_tx_capture(true,true);}
     if (U.view == V_CHECK || U.view == V_CHART) U.dirty = true;
     // Save the band picked with the arrows once it has stayed for 5 s, so
     // stepping through several bands is one flash write, not one per press
@@ -1107,7 +1159,7 @@ static const uint8_t dt_cal_type[4] = {CAL_OPEN, CAL_SHORT, CAL_LOAD, CAL_THRU};
 static void dt_cal_begin(uint8_t range) {
   freq_t lo, hi;
   U.cal_range = range;
-  if (U.cal_tx) {lo=U.tx_lo;hi=U.tx_hi;strcpy(dt_cal_name,"S21");}
+  if (U.cal_tx) {lo=U.tx_lo;hi=U.tx_hi;strcpy(dt_cal_name,"S21");dt_tx_capture(true,false);U.tx_hold=0;U.tx_single=0;}
   else if (range < DT_CAL_PRESETS) {
     lo = dt_cal_ranges[range].lo; hi = dt_cal_ranges[range].hi;
     strcpy(dt_cal_name, dt_cal_ranges[range].name);
@@ -1190,7 +1242,7 @@ static void dt_cal_advance(void) {
   cal_done();
   dt_cal_repair();                           // spikes where the generator changes mode
 #ifdef DT_V2
-  int slot = U.cal_tx ? DT_CAL_BAND_SLOT : U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : DT_CAL_BAND_SLOT;
+  int slot = U.cal_tx ? U.tx_slot : U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : DT_CAL_BAND_SLOT;
 #else
   int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : 3 + (dt_band & 3);
 #endif
@@ -1427,6 +1479,8 @@ static int dt_list_len(void) {
   switch (U.view) {
     case V_MENU:      return M_COUNT;
     case V_TX_MENU: return TX_MENU_COUNT;
+    case V_TX_EXTRA: return TX_EXTRA_COUNT;
+    case V_TX_SLOT: return SAVEAREA_MAX;
     case V_CAL_KIND: return 2;
     case V_ADV:       return A_COUNT;
     case V_MULTI:     return U.multi_n;
@@ -1502,17 +1556,20 @@ static void dt_back(void) {
     case V_MULTI:     dt_go(V_MENU, M_MULTI); break;
     case V_GROUPS:    dt_go(dt_band >= 0 ? V_CHECK : V_MENU, 0); break;
     case V_BANDS:     dt_go(V_GROUPS, U.group); break;
-    case V_TX: dt_tx_delay(0);dt_tx_average(1);if(dt_band>=0)dt_select_band(dt_band);else {int s=dt_any_cal_slot();if(s>=0)load_properties(s);}dt_go(V_MENU,M_TX);break;
+    case V_TX: dt_tx_capture(false,false);U.tx_hold=0;U.tx_single=0;dt_tx_delay(0);dt_tx_average(1);if(dt_band>=0)dt_select_band(dt_band);else {int s=dt_any_cal_slot();if(s>=0)load_properties(s);}dt_go(V_MENU,M_TX);break;
     case V_TX_MENU: dt_go(V_TX,0);break;
+    case V_TX_EXTRA: dt_go(V_TX_MENU,12);break;
+    case V_TX_ANALYSIS: dt_go(V_TX_EXTRA,6);break;
+    case V_TX_SLOT: dt_go(V_TX_EXTRA,7);break;
     case V_CAL_KIND: dt_go(V_CAL_SETUP,U.cal_range);break;
     case V_CAL_SETUP: dt_go(V_MENU, M_CAL); break;
     case V_CAL_STEP:  if(U.cal_tx)dt_tx_open();else dt_go(V_CAL_KIND,U.cal_total==4);break;
-    case V_CAL_DONE:  dt_go(V_MENU, M_CHECK); break;
+    case V_CAL_DONE:  if(U.cal_tx){U.have=false;dt_go(V_TX,0);}else dt_go(V_MENU, M_CHECK);break;
     case V_SETTINGS:  dt_go(V_MENU, M_SETTINGS); break;
     case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
     case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
     case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
-    case V_KEYPAD:    if(U.tx_key){U.tx_key=0;dt_go(V_TX_MENU,0);}else dt_go(V_TUNE, 0); break;
+    case V_KEYPAD:    if(U.tx_key){int view=U.tx_key>2?V_TX_EXTRA:V_TX_MENU;U.tx_key=0;dt_go(view,0);}else dt_go(V_TUNE, 0); break;
     case V_CHART:     dt_go(V_ADV, A_SWR + U.chart); break;
     case V_ADV:       dt_go(V_MENU, M_ADV); break;
     case V_CABLE:
@@ -1734,7 +1791,7 @@ static freq_t dt_kp_value(uint32_t unit) {
 
 static void dt_kp_enter(uint32_t unit) {
   freq_t f = dt_kp_value(unit);
-  if (!U.kp[0]) { if(U.tx_key){U.tx_key=0;dt_go(V_TX_MENU,0);}else dt_go(V_TUNE, 0); return; }      // nothing typed: back unchanged
+  if (!U.kp[0]) { if(U.tx_key){int view=U.tx_key>2?V_TX_EXTRA:V_TX_MENU;U.tx_key=0;dt_go(view,0);}else dt_go(V_TUNE, 0); return; }      // nothing typed: back unchanged
   if (f < DT_KP_MIN || f > FREQUENCY_MAX) {
 #ifdef DT_V2
     U.kp_err = f && f < DT_KP_MIN ? "Too low: 10 kHz or more" : "Too high for this unit";
@@ -1744,7 +1801,14 @@ static void dt_kp_enter(uint32_t unit) {
     U.dirty = true;
     return;
   }
-  if(U.tx_key){if((U.tx_key==1 && f>=U.tx_hi)||(U.tx_key==2 && f<=U.tx_lo)){U.kp_err="Invalid sweep range";U.dirty=true;return;}if(U.tx_key==1)U.tx_lo=f;else U.tx_hi=f;U.tx_key=0;dt_tx_apply();dt_go(V_TX_MENU,0);return;}
+  if(U.tx_key){
+    int64_t lo=U.tx_lo,hi=U.tx_hi;
+    if(U.tx_key==1)lo=f;else if(U.tx_key==2)hi=f;
+    else if(U.tx_key==3){int64_t span=hi-lo;lo=(int64_t)f-span/2;hi=lo+span;}
+    else {int64_t center=lo+(hi-lo)/2;lo=center-f/2;hi=lo+f;}
+    if(lo<DT_KP_MIN||hi>FREQUENCY_MAX||hi-lo<U.tx_n-1){U.kp_err="Invalid sweep range";U.dirty=true;return;}
+    int view=U.tx_key>2?V_TX_EXTRA:V_TX_MENU;U.tx_lo=lo;U.tx_hi=hi;U.tx_key=0;dt_tx_apply();dt_go(view,0);return;
+  }
   U.tune_f = f;
   while (U.tune_step > 0 && dt_tune_steps[U.tune_step] > f / 10) U.tune_step--;   // a step that fits
   dt_go(V_TUNE, 0);
@@ -1811,14 +1875,26 @@ static void dt_select(void) {
     case 4:U.tx_fmt=(U.tx_fmt+1)%TX_FORMATS;break;
     case 5:U.tx_dual^=1;break;
     case 6:U.tx_aperture=U.tx_aperture>=8?1:U.tx_aperture*2;break;
-    case 7:case 8: if(U.have){int best=0;for(int i=1;i<sweep_points;i++)if((U.sel==7?1:-1)*(tx_db(measured[1][i])-tx_db(measured[1][best]))>0)best=i;U.tx_mk=best;}break;
+    case 7:case 8: U.tx_mark=0;if(U.have){int best=0;for(int i=1;i<sweep_points;i++)if((U.sel==7?1:-1)*(tx_db(measured[1][i])-tx_db(measured[1][best]))>0)best=i;U.tx_mk=best;}break;
     case 9:U.tx_delta_on^=1;U.tx_mk2=U.tx_mk;break;
-    case 10:U.tx_drop=U.tx_drop==3?6:U.tx_drop==6?10:3;break;
-    case 11:U.tx_delay=U.tx_delay==0?1000:U.tx_delay==1000?10000:U.tx_delay==10000?100000:0;dt_tx_delay(U.tx_delay);U.have=false;break;
-    case 12:U.cal_tx=1;U.cal_total=4;dt_cal_begin(DT_CAL_PRESETS);return;
+    case 10:U.tx_drop=U.tx_drop==3?6:U.tx_drop==6?10:3;U.tx_mark=U.tx_delta_on;break;
+    case 11:U.tx_delay=U.tx_delay==0?1000:U.tx_delay==1000?10000:U.tx_delay==10000?100000:0;dt_tx_delay(U.tx_delay);dt_tx_capture(true,false);U.tx_hold=0;U.have=false;U.tx_ref=U.tx_norm=0;break;
+    case 12:dt_go(V_TX_EXTRA,0);return;
     }U.dirty=true;break;
   case V_CAL_STEP:  if (!U.cal_busy) dt_cal_measure(); break;
-  case V_CAL_DONE:  if(U.cal_tx)dt_tx_open();else dt_open_check(); break;
+  case V_TX_EXTRA:
+    switch(U.sel){
+      case 0:case 1:U.tx_key=U.sel+3;dt_kp_open();return;
+      case 2:U.tx_single=1;U.tx_hold=0;U.have=false;dt_tx_capture(true,false);dt_go(V_TX,0);return;
+      case 3:if(U.have&&dt_tx_cal()){for(int i=0;i<sweep_points;i++)U.tx_reference[i]=(int16_t)(tx_db(measured[1][i])*100);U.tx_ref=2;U.tx_norm=0;}break;
+      case 4:if(U.tx_ref)U.tx_ref=3-U.tx_ref;break;
+      case 5:if(U.tx_ref){U.tx_norm^=1;U.tx_fmt=TX_DB;}break;
+      case 6:dt_go(V_TX_ANALYSIS,0);return;
+      case 7:dt_go(V_TX_SLOT,DT_CAL_BAND_SLOT);return;
+    }U.dirty=true;break;
+  case V_TX_SLOT:U.tx_slot=U.sel;U.cal_tx=1;U.cal_total=4;dt_cal_begin(DT_CAL_PRESETS);return;
+  case V_TX_ANALYSIS:dt_back();break;
+  case V_CAL_DONE:  if(U.cal_tx){U.have=false;U.tx_ref=U.tx_norm=0;dt_go(V_TX,0);}else dt_open_check(); break;
   case V_SETTINGS:
     switch (U.sel) {
       case S_THEME:  DT_CFG_THEME = (DT_CFG_THEME & 0xF0) | ((DT_THEME_IDX + 1) % DT_THEME_COUNT); break;
@@ -1964,8 +2040,8 @@ static void dt_key(int k) {
     break;
   case V_TX:
     if(k==0)dt_select();
-    if(k==1){U.tx_hold^=1;U.dirty=true;}
-    if(k==2){if(dt_tx_cal()){cal_status^=CALSTAT_ENHANCED_RESPONSE;U.have=false;U.dirty=true;}else{U.cal_tx=1;U.cal_total=4;dt_cal_begin(DT_CAL_PRESETS);}}
+    if(k==1){U.tx_hold^=1;dt_tx_capture(true,U.tx_hold);if(!U.tx_hold)U.have=false;U.dirty=true;}
+    if(k==2){if(dt_tx_cal()){cal_status^=CALSTAT_ENHANCED_RESPONSE;dt_tx_capture(true,false);U.tx_hold=0;U.have=false;U.tx_ref=U.tx_norm=0;U.dirty=true;}else{dt_go(V_TX_SLOT,DT_CAL_BAND_SLOT);}}
     if(k==3)dt_go(V_TX_MENU,0);
     if(k==4)dt_back();break;
   case V_CAL_STEP:
@@ -1977,8 +2053,8 @@ static void dt_key(int k) {
     break;
   case V_CAL_DONE:
     if (k == 0) dt_cal_begin(U.cal_range);
-    if (k == 1) dt_go(V_MENU, M_CHECK);
-    if (k == 2) {if(U.cal_tx)dt_tx_open();else dt_open_check();}
+    if (k == 1) {if(U.cal_tx){dt_tx_capture(false,false);U.cal_tx=0;}dt_go(V_MENU, M_CHECK);}
+    if (k == 2) dt_select();
     break;
   case V_ABOUT:
     dt_back();
@@ -2038,6 +2114,7 @@ static void dt_key(int k) {
     if (k == 1) dt_kp_enter(1000);
     if (k == 2) dt_kp_enter(1000000);
     break;
+  case V_TX_ANALYSIS:
   case V_HELP:
     if (k == 0) dt_back();
     break;
@@ -2140,7 +2217,7 @@ static void dt_touch(int lx, int ly) {
     if (y >= DT_CABLE_COAX_Y && y < DT_CABLE_COAX_Y + DT_CHECK_ROW_H) { dt_coax_open(); return; }
   }
   if (U.view == V_KEYPAD) { char c = dt_kp_key_at(x, y); if (c) dt_kp_press(c); }
-  if(U.view==V_TX && x>=DT_CHART_PX && x<DT_CHART_PX+DT_CHART_PW && y>=116 && y<340){U.tx_mk=(x-DT_CHART_PX)*(sweep_points-1)/(DT_CHART_PW-1);U.dirty=true;return;}
+  if(U.view==V_TX && x>=42 && x<308 && y>=116 && y<324){U.tx_mk=(x-42)*(sweep_points-1)/265;U.dirty=true;return;}
   if (U.view == V_CHART) {                         // tap the chart: marker there
     dt_build_model();
     int i = dt_chart_hit(&M, x, y);

@@ -127,6 +127,12 @@ static small_function<void()> collectMeasurementCB;
 // DipStick: blocking calibration and sweeps, and its own input path (dt/dt_host.cpp)
 static volatile bool dt_collect_done;
 static bool dt_saw_sweep_start;
+static bool dt_tx_active, dt_tx_held;
+static int dt_tx_expected;
+extern "C" void dt_tx_capture(bool active, bool hold) {
+	dt_tx_active=active;dt_tx_held=hold;dt_tx_expected=0;
+	usbTxQueueRPos=usbTxQueueWPos;
+}
 void dt_host_push_event(UIHW::UIEvent e);
 void dt_host_init(void);
 #endif
@@ -1458,7 +1464,8 @@ static bool processDataPoint() {
 		usbDataPoint& usbDP = usbTxQueue[rdRPos];
 		int freqIndex = usbDP.freqIndex;
 #ifdef DT_V2
-		if(freqIndex == 0) dt_saw_sweep_start = true;
+		if(freqIndex == 0) { dt_saw_sweep_start = true; dt_tx_expected=0; }
+		if(dt_tx_active) dt_tx_expected=(freqIndex==dt_tx_expected)?dt_tx_expected+1:-1;
 #endif
 		
 		/*VNAObservation& value = usbDP.value;
@@ -1518,7 +1525,11 @@ static bool processDataPoint() {
 		apply_edelay(usbDP.freqIndex, refl, thru);
 		measuredFreqDomain[0][usbDP.freqIndex] = refl;
 		measuredFreqDomain[1][usbDP.freqIndex] = thru;
-		if ((domain_mode & DOMAIN_MODE) == DOMAIN_FREQ) {
+		if ((domain_mode & DOMAIN_MODE) == DOMAIN_FREQ
+#ifdef DT_V2
+			&& !dt_tx_active
+#endif
+		) {
 			measured[0][usbDP.freqIndex] = refl;
 			measured[1][usbDP.freqIndex] = thru;
 		}
@@ -1527,6 +1538,9 @@ static bool processDataPoint() {
 		usbTxQueueRPos = rdRPos;
 
 		if(freqIndex == vnaMeasurement.sweepPoints - 1) {
+#ifdef DT_V2
+			if(dt_tx_active){if(dt_tx_expected!=vnaMeasurement.sweepPoints)continue;memcpy(measured,measuredFreqDomain,sizeof(measured));dt_tx_expected=0;return true;}
+#endif
 			transform_domain();
 			return true;
 		}
@@ -1860,7 +1874,8 @@ int main(void) {
 
 #ifdef DT_V2
 		// DipStick: analyse and redraw after each sweep, then its input, then events
-		if(processDataPoint())
+		if(dt_tx_active && dt_tx_held)usbTxQueueRPos=usbTxQueueWPos;
+		else if(processDataPoint())
 			dt_ui_draw(0x01);         // REDRAW_PLOT
 		dt_host_input();
 		dt_run_one_event();

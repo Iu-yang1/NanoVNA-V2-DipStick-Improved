@@ -133,6 +133,7 @@ bool cal_collect(int type);                   // blocking: returns when the part
 void cal_done(void);
 void dt_tx_average(int n);
 void dt_tx_delay(int32_t ps);
+void dt_tx_capture(bool active, bool hold);
 void set_sweep_points(int points);
 void set_sweep_frequency(int type, freq_t f);
 freq_t get_sweep_frequency(int type);

@@ -297,7 +297,7 @@ static void build_list(const dt_model_t *m, int row_h) {
       x += 22;
     }
     const dt_font_t *lf = &dt_font_big;
-    if (dt_lang_zh() && it->value &&
+    if (it->value &&
         dt_text_width(lf, it->label) + dt_text_width(&dt_font_small, it->value) + 34 > DT_W - x - 14)
       lf = &dt_font_body;
     dt_text(x, y + (row_h - lf->height) / 2, lf, sel ? T->accent_text : T->text, DT_LEFT, it->label);
@@ -1308,12 +1308,12 @@ static void build_coaxt(const dt_model_t *m) {
 
 //------------------------------------------------------------------------------
 static void tx_number(char *b,float v,const char *unit){
-  if(!tx_finite(v)||v>1e8f||v< -1e8f){strcpy(b,"--");return;}
+  if(!tx_finite(v)||v>1e7f||v< -1e7f){strcpy(b,"--");return;}
   char *p=dt_fmt_fixed(b,v,2);if(*unit){p=cat(p," ");cat(p,unit);}
 }
 static void build_tx(const dt_model_t *m) {
   char b[32];const int x=42,y=116,w=266,h=208;
-  dt_text(14,28,&dt_font_small,T->muted,DT_LEFT,m->tx_format);
+  dt_text(14,28,&dt_font_small,T->muted,DT_LEFT,m->tx_norm?"Normalized":m->tx_format);
   dt_text(DT_W-14,28,&dt_font_small,T->accent_text,DT_RIGHT,m->tx_status);
   dt_fmt_freq(b,m->mk_f);dt_text(14,47,&dt_font_body,T->text,DT_LEFT,dt_strdup(b));
   if(m->tx_valid)tx_number(b,m->tx_value,m->tx_unit);else strcpy(b,"--");
@@ -1344,11 +1344,11 @@ static void build_tx(const dt_model_t *m) {
   dt_fmt_freq(b,m->f0);dt_text(x,y+h+5,&dt_font_small,T->muted,DT_LEFT,dt_strdup(b));
   dt_fmt_freq(b,m->f1);dt_text(x+w,y+h+5,&dt_font_small,T->muted,DT_RIGHT,dt_strdup(b));
   dt_text(14,350,&dt_font_small,T->trace_color,DT_LEFT,"S21");
-  if(m->tx_dual||m->tx_ref)dt_text(70,350,&dt_font_small,T->good,DT_LEFT,m->tx_dual?"S11":"Reference");
+  if(m->tx_dual||m->tx_ref)dt_text(70,350,&dt_font_small,T->good,DT_LEFT,m->tx_dual?"S11":"Reference trace");
   if(m->chart_n>=2){
     tx_number(b,m->tx_peak,"dB");row(368,23,"Peak",dt_strdup(b),T->text);
     if(m->tx_edges==3)dt_fmt_freq(b,(uint32_t)m->tx_bw);else strcpy(b,"--");row(391,23,"Bandwidth",dt_strdup(b),T->text);
-    tx_number(b,m->tx_delta,m->tx_unit);row(414,23,"Delta marker",dt_strdup(b),T->text);
+    if(m->tx_delta_on)tx_number(b,m->tx_delta,m->tx_unit);else strcpy(b,"--");row(414,23,"Delta marker",dt_strdup(b),T->text);
   }else dt_text(14,380,&dt_font_body,T->muted,DT_LEFT,"Sweeping...");
   soft_keys(m);
 }

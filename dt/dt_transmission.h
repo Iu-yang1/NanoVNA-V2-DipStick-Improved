@@ -26,7 +26,8 @@ static inline float tx_value(const float (*z)[2],int n,int k,int fmt,int apertur
     case TX_UNWRAP: return tx_unwrap(z,k)*57.2957795f;
     case TX_DELAY: {
       int a=k-aperture,b=k+aperture;
-      if(a<0)a=0; if(b>=n)b=n-1;
+      if(a<0)a=0;
+      if(b>=n)b=n-1;
       if(b<=a || df<=0) return NAN;
       float p=0;
       for(int i=a;i<b;i++) {

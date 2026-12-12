@@ -102,7 +102,7 @@ typedef struct {
   float cb[DT_CHART_MAX];      // -    / gamma imag / X
   const char *tx_format, *tx_unit, *tx_status;
   float tx_value, tx_other, tx_bw, tx_center, tx_peak, tx_ripple, tx_min, tx_delta;
-  uint8_t tx_dual, tx_edges, tx_points, tx_valid, tx_fmt, tx_hold, tx_ref;
+  uint8_t tx_dual, tx_edges, tx_points, tx_valid, tx_fmt, tx_hold, tx_ref, tx_delta_on, tx_norm;
   // cable check
   uint8_t cab_flags;           // DT_CABLE_* (0 = not measured yet), plus busy below
   uint8_t cab_busy, cab_feet, cab_nocal;
