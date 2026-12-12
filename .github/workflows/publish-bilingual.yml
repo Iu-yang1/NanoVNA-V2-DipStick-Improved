@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: saa2n-bilingual-release
   cancel-in-progress: false
@@ -13,16 +14,33 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     env:
-      SOURCE_SHA: 6f7f6aaec380cae581c46f816fe2275ce302c423
+      SOURCE_SHA: 922e81f87fb8317a43e1032a3ad21558392920d8
       PREVIOUS_SOURCE_SHA: 3072e94082795b8ea032242995cdad135f598db0
       BASELINE_SHA: 64d7b0f4153fb37e51ccecd910815650ab349983
-      TAG: V2-0.6-bilingual.1
+      TAG: V2-0.6-bilingual.2
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_SHA }}
           submodules: recursive
           fetch-depth: 0
+      - name: Recover original release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: saa2n-bilingual-release
+          path: /tmp/previous-release
+          run-id: 48928636273
+          github-token: ${{ github.token }}
+      - name: Restore original assets to previous tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=V2-0.6-bilingual.1
+          test "$(git ls-remote --tags origin "refs/tags/$previous" | cut -f1)" = "$PREVIOUS_SOURCE_SHA"
+          (cd /tmp/previous-release && sha256sum -c SHA256SUMS.txt)
+          test "$(sha256sum "/tmp/previous-release/saa2n-dipstick-$previous.bin" | cut -d' ' -f1)" = 003e85fb4438d8221e25d3f8d9523ecfd3992b75fac7955385de8caa27ab3e86
+          gh release upload "$previous" /tmp/previous-release/* --clobber --repo "$GITHUB_REPOSITORY"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$previous" --jq '.assets[] | {name,size,digest}'
       - name: Verify source
         run: |
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
@@ -81,17 +99,17 @@ jobs:
           基于上游 NanoVNA-V2-DipStick V2-0.6 / DT-1.14，适用于 SAA-2N（HW 2_2，4 英寸 ST7796）。
           
           - English / 简体中文运行时切换与设置持久化。
-          - 324 条中文翻译、2 条保留英文的 HF 校准标签、410 个原生中文字形；修复小字号缺笔画和模糊。
+          - 327 条中文翻译、2 条保留英文的 HF 校准标签、412 个原生中文字形；修复小字号缺笔画和模糊。
           - 校准页保留 HF all bands / HF ALL 英文标签，当前波段替代仅此波段；统一史密斯圆图、电阻电抗、光标、波段边界等 RF 术语。
           - 中文行字典、重复行编码、字符串共享及字形度量无损压缩。
           - 固件实际大小：$(stat -c %s binary.bin) B；验收上限 174000 B。
-          - 410 个字形和 326 个目录条目与未压缩参考逐项等价，ARM UI 模拟通过。
+          - 412 个字形和 329 个目录条目与未压缩参考逐项等价，ARM UI 模拟通过。
           - 用户已确认上一压缩版实机使用效果满意。本次修订为翻译和校准状态文字修正；尚未实机复测。未改变 RF 测量算法、校准分区和 bootloader。
           
           下载 .bin 文件，沿用现有 SAA-2N 刷写流程。其他硬件版本不适用。SHA256SUMS.txt 用于完整性校验。
           
           Source: $SOURCE_SHA
-          Replaces the previous release build at $PREVIOUS_SOURCE_SHA, using the same version label by request.
+          Supersedes V2-0.6-bilingual.1 ($PREVIOUS_SOURCE_SHA) with reviewed RF terminology and translated SAA-2N calibration port instructions.
           PRs: #1 and #2
           
           Based on upstream ukbodypilot/NanoVNA-V2-DipStick and HamRadioDude/NanoVNA-DipStick; GPL v3 or later. Noto Sans CJK SC: SIL OFL 1.1; see dt/FONTS-LICENSE.md.
@@ -102,18 +120,17 @@ jobs:
           name: saa2n-bilingual-release
           path: release/
           if-no-files-found: error
-      - name: Replace existing release with verified firmware
+      - name: Publish revised firmware as latest release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          current=$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)
-          test "$current" = "$PREVIOUS_SOURCE_SHA" || test "$current" = "$SOURCE_SHA"
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease
-          gh release upload "$TAG" release/* --clobber --repo "$GITHUB_REPOSITORY"
-          if [ "$current" != "$SOURCE_SHA" ]; then
-            git push --force-with-lease="refs/tags/$TAG:$PREVIOUS_SOURCE_SHA" origin "$SOURCE_SHA:refs/tags/$TAG"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)" = "$SOURCE_SHA"
+            gh release upload "$TAG" release/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest --notes-file release-notes.md
+          else
+            gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "SAA-2N V2-0.6 Bilingual 2" --latest --notes-file release-notes.md
           fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --latest --notes-file release-notes.md
           test "$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)" = "$SOURCE_SHA"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,url,isDraft,isPrerelease,assets
       - name: Update preview branch and embedded draft
@@ -130,7 +147,7 @@ jobs:
           from pathlib import Path
           p = Path('doc/pr-preview/README.md')
           s = p.read_text()
-          s = s.replace('3072e94082795b8ea032242995cdad135f598db0', os.environ['SOURCE_SHA'])
+          s = s.replace('3072e94082795b8ea032242995cdad135f598db0', os.environ['SOURCE_SHA']).replace('V2-0.6-bilingual.1', os.environ['TAG'])
           s = s.replace('Calibration | Advanced', 'Calibration (current band selected) | Advanced')
           s += '\n### HF calibration step\n\n![HF calibration step](calibration-step-zh.png)\n'
           p.write_text(s)
@@ -146,12 +163,13 @@ jobs:
           size = int(os.environ['FIRMWARE_SIZE'])
           s = s.replace('91392843c8f600df01e730732d9faf083e08e0f9', os.environ['PREVIEW_SHA'])
           s = s.replace('48929467938', os.environ['GITHUB_RUN_ID']).replace('48928636273', os.environ['GITHUB_RUN_ID'])
-          s = s.replace('48927994971', '48930301510')
-          s = s.replace('326 translated UI strings and a subset of 415 Chinese glyphs.', '324 translated UI strings, two intentionally untranslated HF calibration labels, and a subset of 410 Chinese glyphs.')
-          s = s.replace('all 415 Chinese glyphs', 'all 410 Chinese glyphs').replace('all 326 translated strings', 'all 326 catalog entries (including two English labels)')
+          s = s.replace('48927994971', os.environ['GITHUB_RUN_ID'])
+          s = s.replace('V2-0.6-bilingual.1', os.environ['TAG'])
+          s = s.replace('326 translated UI strings and a subset of 415 Chinese glyphs.', '327 translated UI strings, two intentionally untranslated HF calibration labels, and a subset of 412 Chinese glyphs.')
+          s = s.replace('all 415 Chinese glyphs', 'all 412 Chinese glyphs').replace('all 326 translated strings', 'all 329 catalog entries (including two English labels)')
           s = s.replace('against the uncompressed bilingual reference', 'against an uncompressed reference generated from the reviewed catalog')
           s = s.replace('173,020', f'{size:,}').replace('7,204', f'{180224-size:,}').replace('96.00%', f'{100*size/180224:.2f}%').replace('1,612', f'{174632-size:,}')
-          s = s.replace('Language preferences are retained across power cycles; English remains the default.', 'Language preferences are retained across power cycles; English remains the default.\n- Reviewed the Chinese RF terminology: standard Smith chart, resistance/reactance, marker, SWR minima, band limits, and calibration terminology. Retain the original HF calibration labels and use the Chinese equivalent of Current band.')
+          s = s.replace('Language preferences are retained across power cycles; English remains the default.', 'Language preferences are retained across power cycles; English remains the default.\n- Reviewed the Chinese RF terminology: standard Smith chart, resistance/reactance, marker, SWR minima, band limits, and calibration terminology. Retain the original HF calibration labels, use the Chinese equivalent of Current band, and translate SAA-2N-specific port instructions.')
           s = s.replace('Physical SAA-2N testing, including iterative improvements to Chinese font readability and user acceptance of the compressed version.', 'Physical SAA-2N testing of the previously released compressed version. The terminology-only revision is verified by host tests and the ARM emulator; physical retesting of this revision is pending.')
           s = s.replace('| Calibration | Advanced |', '| Calibration (current band selected) | Advanced |')
           root = f"https://raw.githubusercontent.com/{os.environ['GITHUB_REPOSITORY']}/{os.environ['PREVIEW_SHA']}/doc/pr-preview/"
