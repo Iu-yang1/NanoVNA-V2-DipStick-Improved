@@ -1,7 +1,7 @@
 name: SAA-2N bilingual firmware
 on:
   push:
-    branches: [main, "upstream/bilingual-saa2n"]
+    branches: [main, "upstream/bilingual-saa2n", "feature/s21-transmission-analysis"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -24,10 +24,12 @@ jobs:
           python3 tools/gen_zh_font.py --keys-output /tmp/dt-reference/dt/dt_i18n_test_keys.h
           cc -std=c11 -O2 -Wall -Wextra -DDT_I18N_BASELINE -I dt -I /tmp/dt-reference/dt tests/test_i18n.c dt/dt_i18n.c dt/dt_gfx.c dt/dt_fonts.c -o /tmp/test_i18n
           /tmp/test_i18n
+          cc -std=c11 -O2 -Wall -Wextra tests/test_transmission.c -lm -o /tmp/test_transmission
+          /tmp/test_transmission
       - name: Build SAA-2N firmware
         run: |
           ./build-saa2n.sh
-          test "$(stat -c %s binary.bin)" -le 174000
+          test "$(stat -c %s binary.bin)" -le 178000
       - name: Exercise language selection and saved-config restore in the ARM UI emulator
         run: |
           python3 tools/emu/emu_dt.py binary.bin binary.elf screenshots 'ASSERT_LANG:0,SHOT:main-en,P:120:256,SHOT:settings-en,P:120:307,ASSERT_LANG:1,ASSERT_SAVED:1,SHOT:settings-zh,RESTART,ASSERT_LANG:1,SHOT:main-zh,P:120:256,P:120:307,ASSERT_LANG:0,ASSERT_SAVED:0,SHOT:settings-en-restored,RESTART,ASSERT_LANG:0'

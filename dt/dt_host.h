@@ -69,6 +69,9 @@ enum { ST_START, ST_STOP, ST_CENTER, ST_SPAN, ST_CW };
 #define CALSTAT_ES    (1 << 5)
 #define CALSTAT_ER    (1 << 6)
 #define CALSTAT_APPLY (1 << 8)
+#define CALSTAT_THRU (1 << 3)
+#define CALSTAT_ENHANCED_RESPONSE (1 << 10)
+#define CALSTAT_SOL (CALSTAT_LOAD | CALSTAT_OPEN | CALSTAT_SHORT)
 
 // Trace types and measure modes: DipStick sets them; the V2 has no classic
 // plot in this build, so they are accepted and ignored.
@@ -126,8 +129,10 @@ int  load_properties(int id);                 // recall slot id (V2 caldata_reca
 int  caldata_save(int id);
 bool caldata_verify(int id);
 int  config_save(void);
-void cal_collect(int type);                   // blocking: returns when the part is measured
+bool cal_collect(int type);                   // blocking: returns when the part is measured
 void cal_done(void);
+void dt_tx_average(int n);
+void dt_tx_delay(int32_t ps);
 void set_sweep_points(int points);
 void set_sweep_frequency(int type, freq_t f);
 freq_t get_sweep_frequency(int type);

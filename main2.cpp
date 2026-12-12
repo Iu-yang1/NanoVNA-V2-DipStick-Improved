@@ -1545,7 +1545,8 @@ static void dt_run_one_event() {
 	}
 }
 // Measure one calibration part, returning when it is stored (or after 30 s)
-void dt_host_collect_blocking(int type) {
+bool dt_host_collect_blocking(int type) {
+	collectMeasurementState = 0;
 	dt_collect_done = false;
 	UIActions::cal_collect(type);
 	uint32_t t0 = systemTimeCounter;
@@ -1554,6 +1555,15 @@ void dt_host_collect_blocking(int type) {
 		processDataPoint();
 		dt_run_one_event();
 	}
+	if (!dt_collect_done) {
+		collectMeasurementType = -1;
+		collectMeasurementState = 0;
+		current_props._cal_status &= ~(1 << type);
+		vnaMeasurement.ecalIntervalPoints = MEASUREMENT_ECAL_INTERVAL;
+		vnaMeasurement.nPeriodsMultiplier = current_props._avg;
+		vnaMeasurement.measurement_mode = (enum MeasurementMode) current_props._measurement_mode;
+	}
+	return dt_collect_done;
 }
 // Wait for one whole sweep that started after the call (at most 10 s)
 void dt_host_sweep_blocking() {
