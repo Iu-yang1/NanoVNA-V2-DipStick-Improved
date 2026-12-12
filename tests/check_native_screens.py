@@ -31,7 +31,7 @@ def main():
     reference, catalog, directory = map(Path, sys.argv[1:4])
     glyphs = reference_glyphs(reference)
     translations = dict(line.split('=>',1) for line in catalog.read_text().splitlines() if '=>' in line)
-    white, yellow, grey = (255,255,255), (255,210,0), (180,178,180)
+    white, yellow, grey = (255,255,255), (255,214,0), (180,178,180)
     dfu = Image.open(directory/'dfu-zh.png').convert('RGB')
     assert dfu.size == (320,480)
     for key, y, size, fg in [('FIRMWARE UPDATE',40,28,yellow), ('Bootloader ready.',130,20,white),
