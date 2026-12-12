@@ -61,7 +61,10 @@ enum { ST_START, ST_STOP, ST_CENTER, ST_SPAN, ST_CW };
 #define CAL_OPEN  1
 #define CAL_SHORT 2
 #define CAL_THRU  3
-#define CAL_ISOLN 4                 // unused by DipStick on the V2
+#define CAL_ISOLN 4
+#define CAL_ISOLN_OPEN 4
+#define CAL_ISOLN_SHORT 5
+#define CAL_THRU_REFL 6
 #define CALSTAT_LOAD  (1 << 0)
 #define CALSTAT_OPEN  (1 << 1)
 #define CALSTAT_SHORT (1 << 2)

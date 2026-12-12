@@ -635,7 +635,14 @@ static void cal_header(const dt_model_t *m, int y, const char *right) {
 
 static void build_cal_step(const dt_model_t *m) {
   char b[80], step[24];   // longest line: "Step 2 needs the SHORT. Check the part on PORT 1 and measure again." (68 with the NUL)
-  if(m->cal_step==3){dt_text(40,20,&dt_font_big,T->accent_text,DT_LEFT,"PORT 2");dt_text(280,60,&dt_font_big,T->accent_text,DT_RIGHT,"PORT 1");dt_hline(75,50,190,3,T->accent);dt_vline(75,40,10,3,T->accent);dt_vline(265,50,10,3,T->accent);}else port_arrow();
+  if(m->cal_step==3){
+    dt_text(18,18,&dt_font_big,T->accent_text,DT_LEFT,"PORT 2");
+    dt_text(18,56,&dt_font_big,T->accent_text,DT_LEFT,"PORT 1");
+    dt_frame(232,6,44,80,2,T->border);dt_rect(238,12,32,52,T->panel);
+    dt_rect(276,22,9,10,T->accent);dt_rect(276,58,9,10,T->accent);
+    dt_hline(285,26,24,3,T->accent);dt_vline(306,26,38,3,T->accent);dt_hline(285,62,24,3,T->accent);
+    dt_text(135,38,&dt_font_small,T->muted,DT_LEFT,"THRU");
+  }else port_arrow();
   char *p = cat(step, dt_translate("STEP ")); p = dt_fmt_uint(p, m->cal_step + 1); cat(p, dt_translate(m->cal_total==4?" OF 4":" OF 3"));
   cal_header(m, 92, dt_strdup(step));
   p = cat(b, "Attach the "); cat(p, cal_part[m->cal_step]);
@@ -1307,15 +1314,22 @@ static void build_coaxt(const dt_model_t *m) {
 }
 
 //------------------------------------------------------------------------------
+char *dt_fmt_tx_freq(char *p,uint32_t hz){
+  p=dt_fmt_uint(p,hz/1000000);*p++='.';
+  uint32_t rem=hz%1000000;
+  for(uint32_t d=100000;d;d/=10){*p++='0'+rem/d;rem%=d;}
+  while(p[-1]=='0'&&p[-2]!='.')p--;
+  *p=0;return cat(p," MHz");
+}
 static void tx_number(char *b,float v,const char *unit){
   if(!tx_finite(v)||v>1e7f||v< -1e7f){strcpy(b,"--");return;}
   char *p=dt_fmt_fixed(b,v,2);if(*unit){p=cat(p," ");cat(p,unit);}
 }
 static void build_tx(const dt_model_t *m) {
-  char b[32];const int x=42,y=116,w=266,h=208;
+  char b[32];const int x=54,y=116,w=254,h=208;
   dt_text(14,28,&dt_font_small,T->muted,DT_LEFT,m->tx_norm?"Normalized":m->tx_format);
   dt_text(DT_W-14,28,&dt_font_small,T->accent_text,DT_RIGHT,m->tx_status);
-  dt_fmt_freq(b,m->mk_f);dt_text(14,47,&dt_font_body,T->text,DT_LEFT,dt_strdup(b));
+  dt_fmt_tx_freq(b,m->mk_f);dt_text(14,47,&dt_font_body,T->text,DT_LEFT,dt_strdup(b));
   if(m->tx_valid)tx_number(b,m->tx_value,m->tx_unit);else strcpy(b,"--");
   dt_text(14,70,&dt_font_title,T->strong,DT_LEFT,dt_strdup(b));
   if(m->tx_dual){tx_number(b,m->tx_other,"dB");dt_text(DT_W-14,72,&dt_font_body,T->good,DT_RIGHT,dt_strdup(b));}
@@ -1325,7 +1339,7 @@ static void build_tx(const dt_model_t *m) {
   else if(m->tx_fmt==TX_PHASE){lo=-180;hi=180;}
   else if(hi-lo<0.01f)hi=lo+1;
   dt_frame(x,y,w,h,1,T->border);
-  for(int i=0;i<=4;i++){int yy=y+i*(h-1)/4;dt_hline(x,yy,w,1,T->rule);tx_number(b,hi-(hi-lo)*i/4,"");dt_text(x-3,yy-5,&dt_font_small,T->muted,DT_RIGHT,dt_strdup(b));}
+  for(int i=0;i<=4;i++){int yy=y+i*(h-1)/4;dt_hline(x,yy,w,1,T->rule);float v=hi-(hi-lo)*i/4;if(tx_finite(v)&&fabsf(v)<1e7f)dt_fmt_fixed(b,v,m->tx_fmt==TX_DB||m->tx_fmt==TX_PHASE?0:1);else strcpy(b,"--");dt_text(x-3,yy-5,&dt_font_small,T->muted,DT_RIGHT,dt_strdup(b));}
   for(int i=1;i<5;i++)dt_vline(x+i*w/5,y,h,1,T->rule);
   if(m->chart_n>=2){
     for(int ch=0;ch<1+(m->tx_dual||m->tx_ref);ch++){
@@ -1341,8 +1355,8 @@ static void build_tx(const dt_model_t *m) {
     }
     dt_vline(x+m->mk*(w-1)/(m->chart_n-1),y,h,1,T->strong);
   }
-  dt_fmt_freq(b,m->f0);dt_text(x,y+h+5,&dt_font_small,T->muted,DT_LEFT,dt_strdup(b));
-  dt_fmt_freq(b,m->f1);dt_text(x+w,y+h+5,&dt_font_small,T->muted,DT_RIGHT,dt_strdup(b));
+  dt_fmt_tx_freq(b,m->f0);dt_text(x,y+h+5,&dt_font_small,T->muted,DT_LEFT,dt_strdup(b));
+  dt_fmt_tx_freq(b,m->f1);dt_text(x+w,y+h+5,&dt_font_small,T->muted,DT_RIGHT,dt_strdup(b));
   dt_text(14,350,&dt_font_small,T->trace_color,DT_LEFT,"S21");
   if(m->tx_dual||m->tx_ref)dt_text(70,350,&dt_font_small,T->good,DT_LEFT,m->tx_dual?"S11":"Reference trace");
   if(m->chart_n>=2){

@@ -385,3 +385,6 @@ ON=>开
 OFF=>关
 empty=>空
 ER=>增强
+Raw / calibrated=>原始 / 校准
+Raw=>原始
+Peak at marker=>以光标为峰值

@@ -9,6 +9,7 @@ static inline int tx_finite(float f) {
   uint32_t u; memcpy(&u,&f,4); return (u & 0x7f800000u) != 0x7f800000u;
 }
 static inline float tx_db(const float *z) {
+  if(!tx_finite(z[0])||!tx_finite(z[1]))return NAN;
   float p=z[0]*z[0]+z[1]*z[1]; return 10.0f*log10f(p>1e-30f?p:1e-30f);
 }
 static inline float tx_phase(const float *z) { return atan2f(z[1],z[0]); }
@@ -20,6 +21,7 @@ static inline float tx_unwrap(const float (*z)[2],int k) {
 }
 static inline float tx_value(const float (*z)[2],int n,int k,int fmt,int aperture,float df) {
   const float *v=z[k];
+  if(!tx_finite(v[0])||!tx_finite(v[1]))return NAN;
   switch(fmt) {
     case TX_PHASE: return tx_phase(v)*57.2957795f;
     case TX_LINEAR: return sqrtf(v[0]*v[0]+v[1]*v[1]);
@@ -44,13 +46,27 @@ static inline float tx_value(const float (*z)[2],int n,int k,int fmt,int apertur
 // Threshold relative to selected local peak; indices are fractional for
 // interpolated crossing frequencies. Missing edges are never extrapolated.
 static inline tx_result_t tx_analyze(const float (*z)[2],int n,int peak,float drop) {
-  tx_result_t r={.peak=-150,.minimum=150,.left=0,.right=0,.ripple=0,.index=0,.edges=0};
+  tx_result_t r={.peak=-300,.minimum=300,.left=0,.right=0,.ripple=0,.index=0,.edges=0};
   if(n<2)return r;
-  for(int i=0;i<n;i++) {float d=tx_db(z[i]);if(d>r.peak){r.peak=d;r.index=i;}if(d<r.minimum)r.minimum=d;}
+  for(int i=0;i<n;i++) {float d=tx_db(z[i]);if(!tx_finite(d))continue;if(d>r.peak){r.peak=d;r.index=i;}if(d<r.minimum)r.minimum=d;}
   if(peak>=0 && peak<n){r.index=peak;r.peak=tx_db(z[peak]);}
   float target=r.peak-drop;
-  for(int i=r.index;i>0;i--){float a=tx_db(z[i-1]),b=tx_db(z[i]);if(a<=target && b>target){r.left=i-1+(target-a)/(b-a);r.edges|=1;break;}}
-  for(int i=r.index;i<n-1;i++){float a=tx_db(z[i]),b=tx_db(z[i+1]);if(b<=target && a>target){r.right=i+(target-a)/(b-a);r.edges|=2;break;}}
-  if(r.edges==3){float hi=-150,lo=150;for(int i=(int)ceilf(r.left);i<=r.right;i++){float d=tx_db(z[i]);if(d>hi)hi=d;if(d<lo)lo=d;}r.ripple=hi-lo;}
+  for(int i=r.index;i>0;i--){float a=tx_db(z[i-1]),b=tx_db(z[i]);if(tx_finite(a)&&tx_finite(b)&&a<=target && b>target){r.left=i-1+(target-a)/(b-a);r.edges|=1;break;}}
+  for(int i=r.index;i<n-1;i++){float a=tx_db(z[i]),b=tx_db(z[i+1]);if(tx_finite(a)&&tx_finite(b)&&b<=target && a>target){r.right=i+(target-a)/(b-a);r.edges|=2;break;}}
+  if(r.edges==3){float hi=-300,lo=300;for(int i=(int)ceilf(r.left);i<=r.right;i++){float d=tx_db(z[i]);if(!tx_finite(d))continue;if(d>hi)hi=d;if(d<lo)lo=d;}r.ripple=hi-lo;}
   return r;
+}
+
+// Same leakage model as main2.cpp. Reject a singular SOL pair or a
+// non-finite/zero corrected THRU denominator; weak but valid THRU is not
+// rejected based on an arbitrary fixed insertion-loss threshold.
+static inline int tx_thru_usable(const float *o,const float *s,const float *yo,const float *ys,const float *r,const float *t) {
+  float x=s[0]-o[0],y=s[1]-o[1],p=x*x+y*y;
+  if(!tx_finite(p)||p<=1e-20f)return 0;
+  float a=ys[0]-yo[0],b=ys[1]-yo[1];
+  float lr=(a*x+b*y)/p,li=(b*x-a*y)/p;
+  x=r[0]-o[0];y=r[1]-o[1];
+  float re=t[0]-yo[0]-(lr*x-li*y),im=t[1]-yo[1]-(lr*y+li*x);
+  p=re*re+im*im;
+  return tx_finite(p)&&p>1e-20f;
 }

@@ -129,6 +129,8 @@ static volatile bool dt_collect_done;
 static bool dt_saw_sweep_start;
 static bool dt_tx_active, dt_tx_held;
 static int dt_tx_expected;
+static int32_t dt_tx_ps;
+extern "C" void dt_tx_delay(int32_t ps) {dt_tx_ps=ps;}
 extern "C" void dt_tx_capture(bool active, bool hold) {
 	dt_tx_active=active;dt_tx_held=hold;dt_tx_expected=0;
 	usbTxQueueRPos=usbTxQueueWPos;
@@ -1425,7 +1427,7 @@ cal_interpolate(void)
   j = 0;
   for (; i < sweep_points; i++) {
     freqHz_t dst_f = dst_start + i*dst_step;
-    for (; j < src->_sweep_points; j++) {
+    for (; j < src->_sweep_points-1; j++) {
       freqHz_t src_f = src_start + j*src_step;
       if (src_f <= dst_f && dst_f < src_f + src_step) {
         // found f between freqs at j and j+1
@@ -1438,7 +1440,7 @@ cal_interpolate(void)
         break;
       }
     }
-    if (j == src->_sweep_points-1)
+    if (j >= src->_sweep_points-1)
       break;
   }
 
@@ -1522,6 +1524,10 @@ static bool processDataPoint() {
 
 			refl = newRefl;
 		}
+		#ifdef DT_V2
+		if(dt_tx_active){if(dt_tx_ps)thru*=polar(1.f,float(2*M_PI*dt_tx_ps*UIActions::frequencyAt(freqIndex)*1e-12));}
+		else
+		#endif
 		apply_edelay(usbDP.freqIndex, refl, thru);
 		measuredFreqDomain[0][usbDP.freqIndex] = refl;
 		measuredFreqDomain[1][usbDP.freqIndex] = thru;

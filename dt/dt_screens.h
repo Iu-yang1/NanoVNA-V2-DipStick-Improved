@@ -200,4 +200,5 @@ int dt_key_at(const dt_model_t *m, int x);
 // Number formatting without printf (keeps float printf code out of flash)
 char *dt_fmt_uint(char *p, uint32_t v);
 char *dt_fmt_fixed(char *p, float v, int decimals);
+char *dt_fmt_tx_freq(char *p,uint32_t hz);
 char *dt_fmt_freq(char *p, uint32_t hz);     // "14.050 MHz", "595 kHz"

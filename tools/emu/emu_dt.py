@@ -132,6 +132,80 @@ hooks = {
     'ili9341_set_madctl': h_madctl,
     'UIHW::touchPosition': h_touch,
 }
+# Synthetic RF fixture: drive the actual ARM UI, leaving RF/flash operations
+# explicitly simulated. Numerical tests separately exercise the math.
+def tx_ptr(name):
+    return struct.unpack('<I', uc.mem_read(S(name),4))[0]
+
+def tx_points():
+    return struct.unpack('<h', uc.mem_read(tx_ptr('dt_sweep_points_ptr'),2))[0]
+
+def tx_set_points(uc, addr, size, _):
+    if state.get('tx_fixture'):
+        uc.mem_write(tx_ptr('dt_sweep_points_ptr'),struct.pack('<h',uc.reg_read(UC_ARM_REG_R0)))
+    ret(uc,0)
+
+def tx_set_freq(uc, addr, size, _):
+    if state.get('tx_fixture'):
+        kind=uc.reg_read(UC_ARM_REG_R0)
+        if kind in (0,1):
+            state['tx_lo' if kind==0 else 'tx_hi']=uc.reg_read(UC_ARM_REG_R2)
+    ret(uc,0)
+
+def tx_fixture_hook(name, fn):
+    a=S(name)&~1
+    uc.hook_add(UC_HOOK_CODE,fn,begin=a,end=a)
+
+def tx_fixture():
+    state.update(tx_fixture=True,tx_lo=420000000,tx_hi=450000000,tx_fail=False,tx_saves=0)
+    tx_fixture_hook('dt_sweep_start',lambda uc,a,s,_:ret(uc,state['tx_lo']))
+    tx_fixture_hook('dt_sweep_stop',lambda uc,a,s,_:ret(uc,state['tx_hi']))
+    tx_fixture_hook('dt_cal_start',lambda uc,a,s,_:ret(uc,state['tx_lo']))
+    tx_fixture_hook('dt_cal_stop',lambda uc,a,s,_:ret(uc,state['tx_hi']))
+    tx_fixture_hook('dt_cal_points',lambda uc,a,s,_:ret(uc,tx_points()))
+    tx_fixture_hook('getFrequencyStep',lambda uc,a,s,_:ret(uc,(state['tx_hi']-state['tx_lo'])//max(1,tx_points()-1)))
+    tx_fixture_hook('getFrequency',lambda uc,a,s,_:ret(uc,state['tx_lo']+uc.reg_read(UC_ARM_REG_R0)*((state['tx_hi']-state['tx_lo'])//max(1,tx_points()-1))))
+    tx_fixture_hook('dt_tx_average',lambda uc,a,s,_:ret(uc))
+    tx_fixture_hook('caldata_verify',lambda uc,a,s,_:ret(uc,1))
+    def save(uc,a,s,_):
+        state['tx_saves']+=1
+        ret(uc,0)
+    tx_fixture_hook('caldata_save',save)
+
+def tx_collect(uc,addr,size,_):
+    if not state.get('tx_fixture') or state.get('tx_fail'):
+        state['tx_fail']=False
+        ret(uc,0)
+        return
+    typ=uc.reg_read(UC_ARM_REG_R0)
+    n=tx_points()
+    data=tx_ptr('dt_cal_data')
+    vals={0:(0.,0.),1:(1.,0.),2:(-1.,0.),3:(1.,0.)}
+    uc.mem_write(data+typ*201*8,struct.pack('<ff',*vals[typ])*n)
+    if typ==3:
+        uc.mem_write(data+6*201*8,bytes(n*8))
+    if typ in (1,2):
+        uc.mem_write(data+(4 if typ==1 else 5)*201*8,bytes(n*8))
+    addr=tx_ptr('dt_cal_status_ptr')
+    bits=struct.unpack('<H',uc.mem_read(addr,2))[0]|(1<<typ)
+    uc.mem_write(addr,struct.pack('<H',bits))
+    ret(uc,1)
+
+def tx_data():
+    import math
+    n=tx_points()
+    df=(state['tx_hi']-state['tx_lo'])//(n-1)
+    refl=[];trans=[]
+    for i in range(n):
+        db=-0.84-3*((i-(n-1)/2)/((n-1)/10))**2
+        mag=10**(db/20)
+        ph=-2*math.pi*i*df*18.4e-9
+        trans.extend((mag*math.cos(ph),mag*math.sin(ph)))
+        refl.extend((0.1,0.0))
+    for ch,values in enumerate((refl,trans)):
+        uc.mem_write(S('measured')+ch*201*8,struct.pack('<%df'%len(values),*values))
+    call('dt_ui_draw',1)
+
 for n in ['config_save', 'UIActions::config_save', 'UIActions::caldata_save', 'UIActions::set_sweep_frequency',
           'UIActions::set_sweep_points', 'dt_host_sweep_blocking', 'dt_host_collect_blocking', 'delay',
           'UIActions::enterBootload']:
@@ -147,6 +221,9 @@ def h_config_save(uc, addr, size, _):
 
 if 'config_save' in syms:
     hooks['config_save'] = h_config_save
+hooks['UIActions::set_sweep_points']=tx_set_points
+hooks['UIActions::set_sweep_frequency']=tx_set_freq
+hooks['dt_host_collect_blocking']=tx_collect
 for n, fn in hooks.items():
     a = S(n) & ~1
     uc.hook_add(UC_HOOK_CODE, fn, begin=a, end=a)
@@ -252,6 +329,18 @@ for step in script.split(','):
         uc.mem_write(dt_cfg_address, state['saved_dt'])
         call('dt_ui_start')
         call('dt_ui_draw', 0)
+    elif step == 'TXFIXTURE': tx_fixture()
+    elif step == 'TXDATA': tx_data()
+    elif step == 'TXTIMEOUT': state['tx_fail']=True
+    elif step.startswith('ASSERT_CAL:'):
+        expected=int(step.split(':')[1],0)
+        actual=struct.unpack('<H',uc.mem_read(tx_ptr('dt_cal_status_ptr'),2))[0]
+        assert actual==expected,(step,hex(actual))
+    elif step.startswith('ASSERT_TX_SAVE:'): assert state['tx_saves']==int(step.split(':')[1]),step
+    elif step.startswith('THEME:'):
+        val=int(step.split(':')[1]);uc.mem_write(dt_cfg_address,bytes([val]))
+    elif step.startswith('LANG:'): call('dt_lang_set',int(step.split(':')[1]))
+    elif step == 'ASSERT_GFX': assert struct.unpack('<i',uc.mem_read(S('overflow'),4))[0]==0,step
     elif step.startswith('NATIVE:'): native_screens(step.split(':')[1])
     elif step.startswith('SHOT:'): shot(step[5:])
     elif step == 'SWEEP': call('dt_ui_draw', 1)

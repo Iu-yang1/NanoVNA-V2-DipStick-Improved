@@ -158,8 +158,7 @@ bool cal_collect(int type) {
 		cal_range_from(&current_props);       // first part of a new calibration: its range is this sweep
 	return dt_host_collect_blocking(type);
 }
-void dt_tx_average(int n) { current_props._avg = n; UIActions::set_sweep_points(current_props._sweep_points); }
-void dt_tx_delay(int32_t ps) { current_props._electrical_delay = ps; }
+void dt_tx_average(int n) { UIActions::set_averaging(n); }
 void cal_done(void) {
 	UIActions::cal_done();
 	cal_range_from(&current_props);
