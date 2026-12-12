@@ -37,6 +37,7 @@ static float reactance(int i, const float *v) {
 int dt_import_old_cal(void) { return 0; }
 
 #include "dt_analyzer.c"
+#include "dt_transmission.h"
 #include "dt_ui.c"
 
 // Input bridge: dt_host.cpp queues jog and touch events from the V2's button

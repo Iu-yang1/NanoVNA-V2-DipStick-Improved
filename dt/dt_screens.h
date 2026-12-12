@@ -27,6 +27,7 @@ enum {
   DT_SCR_CHART,        // SWR, Smith or R / X chart with a marker
   DT_SCR_CABLE,        // cable length, loss and far end
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
+  DT_SCR_TX,
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
 };
 
@@ -99,6 +100,9 @@ typedef struct {
   uint32_t mk_f;               // marker frequency
   float ca[DT_CHART_MAX];      // SWR / gamma real / R
   float cb[DT_CHART_MAX];      // -    / gamma imag / X
+  const char *tx_format, *tx_unit, *tx_status;
+  float tx_value, tx_other, tx_bw, tx_center, tx_peak, tx_ripple, tx_min, tx_delta;
+  uint8_t tx_dual, tx_edges, tx_points, tx_valid, tx_fmt, tx_hold, tx_ref, tx_delta_on, tx_norm, tx_mk2;
   // cable check
   uint8_t cab_flags;           // DT_CABLE_* (0 = not measured yet), plus busy below
   uint8_t cab_busy, cab_feet, cab_nocal;
@@ -132,6 +136,7 @@ typedef struct {
   const char *owner;           // main menu: call sign line above the keys, or NULL (not on the H4: its RAM is nearly full)
 #endif
   // calibration
+  uint8_t cal_total;
   uint8_t cal_step;            // 0 open, 1 short, 2 load
   uint8_t cal_done_mask;       // bit per finished step
   uint8_t cal_save_bad;        // the calibration did not read back from flash
@@ -195,4 +200,5 @@ int dt_key_at(const dt_model_t *m, int x);
 // Number formatting without printf (keeps float printf code out of flash)
 char *dt_fmt_uint(char *p, uint32_t v);
 char *dt_fmt_fixed(char *p, float v, int decimals);
+char *dt_fmt_tx_freq(char *p,uint32_t hz);
 char *dt_fmt_freq(char *p, uint32_t hz);     // "14.050 MHz", "595 kHz"

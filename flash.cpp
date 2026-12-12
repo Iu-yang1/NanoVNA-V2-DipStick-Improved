@@ -111,8 +111,8 @@ int flash_caldata_save(int id) {
 
 	printk("save caldata %d, ret = %d\n", id, ret);
 	printk("src magic: %x, dst magic = %x\n", *(uint32_t*)src, *(uint32_t*)dst);
-	lastsaveid = id;
-	crc_cache|=1<<id;
+	if(ret==0){lastsaveid=id;crc_cache|=1<<id;}
+	else crc_cache&=~(1<<id);
 	return ret;
 }
 

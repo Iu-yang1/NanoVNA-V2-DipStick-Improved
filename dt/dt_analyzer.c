@@ -387,17 +387,34 @@ void dt_enter(void) {
 }
 
 // Saved slot whose calibration covers [lo, hi] with the smallest span
+// Both workspaces must select the same standards for a requested range.
+#ifdef DT_V2
+#include "dt_cal_select.h"
+static int dt_recent_cal_slot=-1;
+void dt_cal_prefer(int slot){dt_recent_cal_slot=slot;}
+#endif
 static int dt_find_cal_slot(freq_t lo, freq_t hi) {
   int best = -1;
   freq_t best_span = 0;
+#ifdef DT_V2
+  dt_cal_choice choice={-1,0,0};
+#endif
   for (int id = 0; id < SAVEAREA_MAX; id++) {
     const properties_t *p = get_properties(id);
     if (p == NULL || !(p->_cal_status & CALSTAT_APPLY)) continue;
     if (p->_cal_frequency0 > lo || p->_cal_frequency1 < hi) continue;
     freq_t span = p->_cal_frequency1 - p->_cal_frequency0;
+#ifdef DT_V2
+    dt_cal_consider(&choice,id,p->_cal_status,p->_cal_sweep_points,p->_cal_frequency0,p->_cal_frequency1,lo,hi,dt_recent_cal_slot);
+#else
     if (best < 0 || span < best_span) { best = id; best_span = span; }
+#endif
   }
+#ifdef DT_V2
+  return choice.slot;
+#else
   return best;
+#endif
 }
 
 int dt_cal_slot_for(freq_t lo, freq_t hi) { return dt_find_cal_slot(lo, hi); }
@@ -477,9 +494,8 @@ static uint8_t dt_coax_stride;
 static int8_t  dt_coax_slot = -1;
 static uint16_t dt_coax_n;
 
-static void dt_coax_sweep(int slot) {
-  load_properties(slot);
-  dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
+static bool dt_coax_sweep(int slot) {
+  return !load_properties(slot)&&dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
 }
 
 int dt_coaxtest_open(dt_cable_t *c) {
@@ -488,13 +504,13 @@ int dt_coaxtest_open(dt_cable_t *c) {
   dt_coax_slot = -1;
   if (sa < 0 && sb < 0) return -1;
   int s = sa >= 0 ? sa : sb;
-  dt_coax_sweep(s);
+  if(!dt_coax_sweep(s))return -1;
   dt_cable_analyze(c, s == sa ? 3600000 : 50000000, s == sa ? 28000000 : 146000000);
   // Short cables: the VHF/UHF sweep turns the phase further, so it reads finer
   if (s == sa && sb >= 0 && (c->flags & DT_CABLE_VALID) && !(c->flags & DT_CABLE_ALIAS) &&
       299792458.0f * 0.66f * c->delay / 2 < 15.0f) {
     s = sb;
-    dt_coax_sweep(s);
+    if(!dt_coax_sweep(s))return -1;
     dt_cable_analyze(c, 50000000, 146000000);
   }
   dt_coax_stride = (uint8_t)((sweep_points + DT_COAX_KEEP - 1) / DT_COAX_KEEP);
@@ -522,7 +538,7 @@ static void dt_g2z(float gr, float gi, float *zr, float *zi) {
 float dt_coaxtest_z0(dt_cable_t *c) {
   c->flags = 0;
   if (dt_coax_slot < 0) return 0;
-  dt_coax_sweep(dt_coax_slot);
+  if(!dt_coax_sweep(dt_coax_slot))return -1;
   dt_cable_analyze(c, frequency0, frequency1);
   if (!(c->flags & DT_CABLE_VALID) || !(c->flags & DT_CABLE_SHORT) || (c->flags & DT_CABLE_LOADED)) return -1;
   int k = 0;
@@ -564,7 +580,10 @@ void dt_tune_reset(void) { dt_tune_slot = -2; }
 // Returns the slot in use, or -1 if no calibration covers f.
 int dt_tune_set(freq_t f) {
   int slot = dt_find_cal_slot(f, f);
-  if (slot >= 0 && slot != dt_tune_slot) load_properties(slot);
+  if (slot >= 0 && (slot != dt_tune_slot || !(cal_status & CALSTAT_APPLY))) {
+    if(load_properties(slot))slot=-1;
+  }
+  if(slot<0)cal_status&=~CALSTAT_APPLY;
   dt_tune_slot = slot;
   set_sweep_points(SWEEP_POINTS_MIN);
   set_sweep_frequency(ST_CW, f);
@@ -708,12 +727,18 @@ int dt_select_band(int b) {
   freq_t lo = dt_band_lo(b), hi = dt_band_hi(b);
   freq_t margin = (hi - lo) / 2;                     // show half a band each side
   freq_t start = lo - margin, stop = hi + margin;
-  // Prefer a slot covering the whole view, then one covering at least the band
-  int slot = dt_find_cal_slot(start, stop);
-  if (slot < 0) slot = dt_find_cal_slot(lo, hi);
-  DT_LOG("band %d slot %d", b, slot);
-  if (slot >= 0) load_properties(slot);
-  else cal_status &= ~CALSTAT_APPLY;                 // a calibration for another range would be wrong here: show NO CAL
+  // Select by the actual band, just like transmission mode. Extra display
+  // margin must not force a different calibration or extrapolate its edges.
+  int slot=dt_find_cal_slot(lo,hi);
+  DT_LOG("band %d slot %d",b,slot);
+  if(slot>=0){
+    if(load_properties(slot))slot=-1;
+    else{
+      if(start<cal_frequency0)start=cal_frequency0;
+      if(stop>cal_frequency1)stop=cal_frequency1;
+    }
+  }
+  if(slot<0)cal_status&=~CALSTAT_APPLY;
   set_sweep_frequency(ST_START, start);
   set_sweep_frequency(ST_STOP,  stop);
   dt_band = b;

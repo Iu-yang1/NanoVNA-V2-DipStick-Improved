@@ -132,6 +132,139 @@ hooks = {
     'ili9341_set_madctl': h_madctl,
     'UIHW::touchPosition': h_touch,
 }
+# Synthetic RF fixture: drive the actual ARM UI, leaving RF/flash operations
+# explicitly simulated. Numerical tests separately exercise the math.
+def tx_ptr(name):
+    return struct.unpack('<I', uc.mem_read(S(name),4))[0]
+
+def tx_points():
+    return struct.unpack('<h', uc.mem_read(tx_ptr('dt_sweep_points_ptr'),2))[0]
+
+def tx_set_points(uc, addr, size, _):
+    if state.get('tx_fixture'):
+        uc.mem_write(tx_ptr('dt_sweep_points_ptr'),struct.pack('<h',uc.reg_read(UC_ARM_REG_R0)))
+    ret(uc,0)
+
+def tx_set_freq(uc, addr, size, _):
+    if state.get('tx_fixture'):
+        kind=uc.reg_read(UC_ARM_REG_R0)
+        if kind in (0,1):
+            state['tx_lo' if kind==0 else 'tx_hi']=uc.reg_read(UC_ARM_REG_R2)
+    ret(uc,0)
+
+def tx_fixture_hook(name, fn):
+    a=S(name)&~1
+    uc.hook_add(UC_HOOK_CODE,fn,begin=a,end=a)
+
+def tx_fixture():
+    state.update(tx_fixture=True,tx_lo=420000000,tx_hi=450000000,tx_fail=False,tx_saves=0)
+    tx_fixture_hook('dt_sweep_start',lambda uc,a,s,_:ret(uc,state['tx_lo']))
+    tx_fixture_hook('dt_sweep_stop',lambda uc,a,s,_:ret(uc,state['tx_hi']))
+    tx_fixture_hook('dt_cal_start',lambda uc,a,s,_:ret(uc,state['tx_lo']))
+    tx_fixture_hook('dt_cal_stop',lambda uc,a,s,_:ret(uc,state['tx_hi']))
+    tx_fixture_hook('dt_cal_points',lambda uc,a,s,_:ret(uc,tx_points()))
+    tx_fixture_hook('getFrequencyStep',lambda uc,a,s,_:ret(uc,(state['tx_hi']-state['tx_lo'])//max(1,tx_points()-1)))
+    tx_fixture_hook('getFrequency',lambda uc,a,s,_:ret(uc,state['tx_lo']+uc.reg_read(UC_ARM_REG_R0)*((state['tx_hi']-state['tx_lo'])//max(1,tx_points()-1))))
+    tx_fixture_hook('dt_tx_average',lambda uc,a,s,_:ret(uc))
+    tx_fixture_hook('caldata_verify',lambda uc,a,s,_:ret(uc,1))
+    def save(uc,a,s,_):
+        state['tx_saves']+=1
+        ret(uc,0)
+    tx_fixture_hook('caldata_save',save)
+
+def tx_collect(uc,addr,size,_):
+    if not state.get('tx_fixture') or state.get('tx_fail'):
+        state['tx_fail']=False
+        ret(uc,0)
+        return
+    typ=uc.reg_read(UC_ARM_REG_R0)
+    n=tx_points()
+    data=tx_ptr('dt_cal_data')
+    vals={0:(0.,0.),1:(1.,0.),2:(-1.,0.),3:(1.,0.)}
+    if typ==0 and state.pop('tx_bad_sol',False): vals[0]=(1.,0.)
+    uc.mem_write(data+typ*201*8,struct.pack('<ff',*vals[typ])*n)
+    if typ==3:
+        uc.mem_write(data+6*201*8,bytes(n*8))
+    if typ in (1,2):
+        uc.mem_write(data+(4 if typ==1 else 5)*201*8,bytes(n*8))
+    addr=tx_ptr('dt_cal_status_ptr')
+    bits=struct.unpack('<H',uc.mem_read(addr,2))[0]|(1<<typ)
+    uc.mem_write(addr,struct.pack('<H',bits))
+    ret(uc,1)
+
+def tx_data(extra_db=0):
+    import math
+    n=tx_points()
+    df=(state['tx_hi']-state['tx_lo'])//(n-1)
+    refl=[];trans=[]
+    for i in range(n):
+        db=-0.84-extra_db-3*((i-(n-1)/2)/((n-1)/10))**2
+        mag=10**(db/20)
+        ph=-2*math.pi*i*df*18.4e-9
+        trans.extend((mag*math.cos(ph),mag*math.sin(ph)))
+        refl.extend((0.1,0.0))
+    # Feed the real ARM staging path rather than overwriting the published data.
+    for i in range(n):
+        uc.mem_write(RAM+0xF100,struct.pack('<4f',*refl[i*2:i*2+2],*trans[i*2:i*2+2]))
+        ready=call('dt_tx_stage_pair',i,n,RAM+0xF100,RAM+0xF108)
+        assert bool(ready)==(i==n-1),(i,ready)
+    call('dt_ui_draw',1)
+
+def tx_solt_fixture(enhanced, is_thru):
+    import cmath
+    n=tx_points()
+    # Nonideal complex tracking, including the reported 2.5 dB path loss.
+    d,er,es,leak,slope=.04-.02j,.82+.15j,.24-.19j,.018+.006j,.03-.015j
+    track=10**(-2.5/20)*cmath.exp(.7j)
+    def reflection(g): return d+er*g/(1-es*g)
+    def transmission(g,t): return track*t/(1-es*g)+leak+slope*reflection(g)
+    gref=.08-.04j
+    vals=[reflection(0),reflection(1),reflection(-1),transmission(gref,1),transmission(1,0),transmission(-1,0),reflection(gref)]
+    data=tx_ptr('dt_cal_data')
+    for k,z in enumerate(vals): uc.mem_write(data+k*201*8,struct.pack('<ff',z.real,z.imag)*n)
+    status=1295 if enhanced else 271
+    uc.mem_write(tx_ptr('dt_cal_status_ptr'),struct.pack('<H',status))
+    g,t=(gref,1) if is_thru else (.5+.25j,.1*cmath.exp(.4j))
+    a,b=reflection(g),transmission(g,t)
+    for i in range(n):
+        uc.mem_write(RAM+0xF100,struct.pack('<4f',a.real,a.imag,b.real,b.imag))
+        call('dt_apply_calibration_point',i,RAM+0xF100)
+        v=struct.unpack('<4f',uc.mem_read(RAM+0xF100,16))
+        expected=t if enhanced or is_thru else t*(1-es*gref)/(1-es*g)
+        assert abs(complex(*v[:2])-g)<3e-5 and abs(complex(*v[2:])-expected)<3e-5,(enhanced,is_thru,v,expected)
+        ready=call('dt_tx_stage_pair',i,n,RAM+0xF100,RAM+0xF108)
+        assert bool(ready)==(i==n-1)
+    call('dt_ui_draw',1)
+
+def tx_gap():
+    n=tx_points()
+    old=bytes(uc.mem_read(S('measured'),201*16))
+    for i in (0,2,n-1):
+        assert not call('dt_tx_stage_pair',i,n,RAM+0xF100,RAM+0xF108)
+    assert bytes(uc.mem_read(S('measured'),201*16))==old
+    assert not call('dt_tx_stage_pair',0,n,RAM+0xF100,RAM+0xF108)
+    call('dt_render')
+    for i in range(1,n):
+        assert not call('dt_tx_stage_pair',i,n,RAM+0xF100,RAM+0xF108)
+    assert bytes(uc.mem_read(S('measured'),201*16))==old
+
+def tx_model_float(name):
+    # Use the compiled model's DWARF offsets, not guessed struct offsets.
+    if 'member_offsets' not in state:
+        lines=subprocess.check_output(['arm-none-eabi-readelf','--debug-dump=info',elf],text=True).splitlines()
+        members={}
+        for i,line in enumerate(lines):
+            if 'DW_AT_name' in line:
+                key=line.rsplit(':',1)[-1].strip()
+                for follow in lines[i+1:i+9]:
+                    if 'DW_TAG_' in follow: break
+                    if 'DW_AT_data_member_location:' in follow:
+                        members.setdefault(key,int(follow.rsplit(':',1)[-1].strip(),0))
+                        break
+        state['member_offsets']=members
+    off=state['member_offsets'][name]
+    return struct.unpack('<f',uc.mem_read(S('M')+off,4))[0]
+
 for n in ['config_save', 'UIActions::config_save', 'UIActions::caldata_save', 'UIActions::set_sweep_frequency',
           'UIActions::set_sweep_points', 'dt_host_sweep_blocking', 'dt_host_collect_blocking', 'delay',
           'UIActions::enterBootload']:
@@ -147,6 +280,10 @@ def h_config_save(uc, addr, size, _):
 
 if 'config_save' in syms:
     hooks['config_save'] = h_config_save
+hooks['UIActions::set_sweep_points']=tx_set_points
+hooks['UIActions::set_sweep_frequency']=tx_set_freq
+hooks['dt_host_collect_blocking']=tx_collect
+hooks['dt_host_sweep_blocking']=lambda uc,a,s,_:ret(uc,1)
 for n, fn in hooks.items():
     a = S(n) & ~1
     uc.hook_add(UC_HOOK_CODE, fn, begin=a, end=a)
@@ -230,6 +367,9 @@ def raw_for(lx, ly):                    # inverse of read_touch, with the defaul
     px, py = 480 - lx, 320 - ly                                      # build default: FLIP on
     return int(px * cal[2] / 16 + cal[0]), int(py * cal[3] / 16 + cal[1])
 
+stack_base=S('_ebss');stack_top=0x2000BF00
+assert stack_base<stack_top
+uc.mem_write(stack_base,b'\xa5'*(stack_top-stack_base))
 dt_cfg_address = call('dt_config')
 call('dt_ui_start')
 call('dt_ui_draw', 0)  # startup schedules, rather than immediately paints, the main menu
@@ -252,6 +392,29 @@ for step in script.split(','):
         uc.mem_write(dt_cfg_address, state['saved_dt'])
         call('dt_ui_start')
         call('dt_ui_draw', 0)
+    elif step == 'TXFIXTURE': tx_fixture()
+    elif step == 'TXDATA': tx_data()
+    elif step.startswith('TXDATA:'): tx_data(float(step.split(':')[1]))
+    elif step == 'TXGAP': tx_gap()
+    elif step.startswith('TXSOLT:'):
+        _,er,thru=step.split(':');tx_solt_fixture(int(er),int(thru))
+    elif step.startswith('ASSERT_VALUE:'):
+        expected=float(step.split(':')[1]);actual=tx_model_float('tx_value')
+        assert abs(actual-expected)<0.03,(step,actual)
+    elif step.startswith('ASSERT_HOLD:'):
+        assert uc.mem_read(S('dt_tx_held'),1)[0]==int(step.split(':')[1]),step
+    elif step == 'TXTIMEOUT': state['tx_fail']=True
+    elif step == 'TXBAD_SOL': state['tx_bad_sol']=True
+    elif step.startswith('ASSERT_CAL:'):
+        expected=int(step.split(':')[1],0)
+        actual=struct.unpack('<H',uc.mem_read(tx_ptr('dt_cal_status_ptr'),2))[0]
+        assert actual==expected,(step,hex(actual))
+    elif step.startswith('ASSERT_TX_SAVE:'): assert state['tx_saves']==int(step.split(':')[1]),step
+    elif step.startswith('THEME:'):
+        val=int(step.split(':')[1]);uc.mem_write(dt_cfg_address,bytes([val]))
+    elif step.startswith('LANG:'):
+        call('dt_lang_set',int(step.split(':')[1]));call('dt_render')
+    elif step == 'ASSERT_GFX': assert struct.unpack('<i',uc.mem_read(S('overflow'),4))[0]==0,step
     elif step.startswith('NATIVE:'): native_screens(step.split(':')[1])
     elif step.startswith('SHOT:'): shot(step[5:])
     elif step == 'SWEEP': call('dt_ui_draw', 1)
@@ -266,4 +429,8 @@ for step in script.split(','):
         call('dt_host_input')
     else:
         event(*EV[step])
+water=bytes(uc.mem_read(stack_base,stack_top-stack_base))
+margin=next((i for i,v in enumerate(water) if v!=0xa5),len(water))
+assert margin>0,('stack collided with static RAM',hex(stack_base))
+print(f'UI stack canary: {len(water)-margin} bytes used; {margin} bytes untouched below initial SP')
 print('ok')

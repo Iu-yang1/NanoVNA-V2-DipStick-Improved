@@ -117,6 +117,14 @@ public:
 	uint16_t currThruGain = 0;
 	uint16_t currReflGain = 0;
 	bool gainChangeOccurred = false;
+#ifdef DT_V2
+	bool fixedGainCalibration = false;
+	uint8_t activeGain=0, referenceGain=0, reflectionGain=0, thruGain=0, ecalGain=0;
+	uint8_t sampleFlags=0;
+	bool phaseClipped=false,gainReduced=false;
+	uint32_t gainRetries=0;
+	enum { REF_CLIP=1, REFL_CLIP=2, THRU_CLIP=4, ECAL_CLIP=8 };
+#endif
 
 
 	// current data point variables

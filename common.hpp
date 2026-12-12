@@ -228,7 +228,7 @@ struct alignas(4) properties_t {
     return _frequency0 - _frequency1/2;
   }
   freqHz_t stepFreqHz() const {
-    if(_sweep_points > 0)
+    if(_sweep_points > 1)
       return (stopFreqHz() - startFreqHz()) / (_sweep_points - 1);
     return 0;
   }

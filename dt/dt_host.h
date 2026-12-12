@@ -61,7 +61,10 @@ enum { ST_START, ST_STOP, ST_CENTER, ST_SPAN, ST_CW };
 #define CAL_OPEN  1
 #define CAL_SHORT 2
 #define CAL_THRU  3
-#define CAL_ISOLN 4                 // unused by DipStick on the V2
+#define CAL_ISOLN 4
+#define CAL_ISOLN_OPEN 4
+#define CAL_ISOLN_SHORT 5
+#define CAL_THRU_REFL 6
 #define CALSTAT_LOAD  (1 << 0)
 #define CALSTAT_OPEN  (1 << 1)
 #define CALSTAT_SHORT (1 << 2)
@@ -69,6 +72,9 @@ enum { ST_START, ST_STOP, ST_CENTER, ST_SPAN, ST_CW };
 #define CALSTAT_ES    (1 << 5)
 #define CALSTAT_ER    (1 << 6)
 #define CALSTAT_APPLY (1 << 8)
+#define CALSTAT_THRU (1 << 3)
+#define CALSTAT_ENHANCED_RESPONSE (1 << 10)
+#define CALSTAT_SOL (CALSTAT_LOAD | CALSTAT_OPEN | CALSTAT_SHORT)
 
 // Trace types and measure modes: DipStick sets them; the V2 has no classic
 // plot in this build, so they are accepted and ignored.
@@ -126,14 +132,17 @@ int  load_properties(int id);                 // recall slot id (V2 caldata_reca
 int  caldata_save(int id);
 bool caldata_verify(int id);
 int  config_save(void);
-void cal_collect(int type);                   // blocking: returns when the part is measured
+bool cal_collect(int type,bool transmission);                   // blocking: returns when the part is measured
 void cal_done(void);
+void dt_tx_average(int n);
+void dt_tx_delay(int32_t ps);
+void dt_tx_capture(bool active, bool hold);
 void set_sweep_points(int points);
 void set_sweep_frequency(int type, freq_t f);
 freq_t get_sweep_frequency(int type);
 freq_t getFrequency(int i);
 freq_t getFrequencyStep(void);
-void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points);   // blocking sweep, results in measured[]
+bool dt_sweep_now(freq_t lo, freq_t hi, uint16_t points);   // blocking sweep, results in measured[]
 
 static inline void set_trace_type(int t, int type, int ch) { (void)t; (void)type; (void)ch; }
 static inline void set_trace_enable(int t, bool e) { (void)t; (void)e; }
@@ -280,6 +289,7 @@ float dt_cable_loss_at(freq_t f);
 int   dt_coaxtest_open(dt_cable_t *c);
 float dt_coaxtest_z0(dt_cable_t *c);
 int   dt_cal_slot_for(freq_t lo, freq_t hi);
+void dt_cal_prefer(int slot);
 void  dt_point(int i, float *gr, float *gi, float *r, float *x);
 void  dt_at_freq(freq_t f, float *swr, float *r, float *x);
 float dt_swr_at_freq(freq_t f);

@@ -1,0 +1,10 @@
+# Candidate 3 — shared S11/S21 acquisition review
+- Fixed complex gain calibration, 40 valid adjacent-gain observation pairs with alternate weak internal path, bounded retry. Only verified gain range is used; no invented gain coefficients. Hardware RF/ADC clipping and phase settling must still be validated.
+- Gain tags latched when the individual reference, reflection, transmission and ECAL integrations complete. All channels use complex gain normalization. Minimum-gain THRU clipping does not invalidate S11.
+- ADC DMA discard on hardware transitions; do not integrate samples buffered before the transition. Preserve configured switch wait; actual analog settling requires scope/device testing.
+- Normalize ECAL to its own reference before averaging and apply it before queueing; no stale queued ECAL lookup. Complete, ordered valid standards only; singular SOL rejection.
+- Read-only vendor diagnostics: write register 0xed (any value), receive RGD2: gain limits/retries, four clip counters, complex gain table, most recent acquisition's frequency/index/gain tags/raw ADC observations/normalized S11/S21 before ECAL, and applicable raw calibration standards. Use tools/read_rf_diagnostics.py with the device's COM port and other USB clients closed. No standard FIFO layout change.
+- Limitations: single calibration IF at DEFAULT_FREQ; 6 kHz IF gain response not independently characterized. Diagnostics and physical measurement remain pending.
+- All device sweeps now publish complete snapshots; cable/multiband callers no longer analyze old data after timeout. Calibration acquisition remains independent of the UI sweep.
+
+- The original AGC full-scale value was 15–30 times the actual 12-bit ADC correlator magnitude. Derive it from the active ROM window at IF change; retain the 15% threshold. Permit consecutive upward steps, but suppress upward retry after a clipping-induced decrease within that phase. The host regression uses synthetic full-scale ADC sine waves through the production ROM tables and tests gain rise and fixed-gain operation.

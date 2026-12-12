@@ -27,8 +27,8 @@ using namespace mculib;
 enum { EVT_SINGLE_CLICK_V2 = 0x01, EVT_DOWN_LONG_V2 = 0x04, EVT_UP_V2 = 0x10, EVT_DOWN_V2 = 0x20 };
 
 // main2.cpp (DT_V2)
-void dt_host_collect_blocking(int type);
-void dt_host_sweep_blocking(void);
+bool dt_host_collect_blocking(int type,bool transmission);
+bool dt_host_sweep_blocking(void);
 extern volatile uint32_t systemTimeCounter;
 
 // Same layout as properties_t in dt_host.h (the C view of a slot header)
@@ -85,11 +85,11 @@ void set_sweep_points(int points) { UIActions::set_sweep_points(points); }
 void set_sweep_frequency(int type, uint32_t f) {
 	UIActions::set_sweep_frequency((SweepParameter) type, (freqHz_t) f);
 }
-void dt_sweep_now(uint32_t lo, uint32_t hi, uint16_t points) {
+bool dt_sweep_now(uint32_t lo, uint32_t hi, uint16_t points) {
 	set_sweep_points(points);
 	set_sweep_frequency(ST_START, lo);
 	set_sweep_frequency(ST_STOP, hi);
-	dt_host_sweep_blocking();
+	return dt_host_sweep_blocking();
 }
 
 //------------------------------------------------------------------------------
@@ -129,7 +129,7 @@ static const properties_t *slot_ptr(int id) {
 const void *get_properties(int id) {
 	static dt_props_view view[SAVEAREA_MAX];
 	const properties_t *p = slot_ptr(id);
-	if (!p) return nullptr;
+	if (!p || p->_sweep_points<2 || p->_sweep_points>SWEEP_POINTS_MAX || p->startFreqHz()>=p->stopFreqHz()) return nullptr;
 	dt_props_view &v = view[id];
 	v.cal_f0 = v.f0 = (uint32_t) p->startFreqHz();
 	v.cal_f1 = v.f1 = (uint32_t) p->stopFreqHz();
@@ -139,6 +139,7 @@ const void *get_properties(int id) {
 	return &v;
 }
 int load_properties(int id) {
+	if(!get_properties(id))return -1;
 	int r = UIActions::caldata_recall(id);
 	if (r == 0) cal_range_from(&current_props);
 	return r;
@@ -153,11 +154,12 @@ bool caldata_verify(int id) {
 	return p && memcmp(p, &current_props, sizeof(properties_t)) == 0;
 }
 int config_save(void) { return UIActions::config_save(); }
-void cal_collect(int type) {
+bool cal_collect(int type,bool transmission) {
 	if (!(current_props._cal_status & (CALSTAT_LOAD | CALSTAT_OPEN | CALSTAT_SHORT)))
 		cal_range_from(&current_props);       // first part of a new calibration: its range is this sweep
-	dt_host_collect_blocking(type);
+	return dt_host_collect_blocking(type,transmission);
 }
+void dt_tx_average(int n) { UIActions::set_averaging(n); }
 void cal_done(void) {
 	UIActions::cal_done();
 	cal_range_from(&current_props);

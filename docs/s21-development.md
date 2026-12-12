@@ -1,0 +1,2 @@
+# S21 transmission analysis — implementation cycle
+Baseline 3df08426788467e8b9a77e5c7bb4f8e635881bbd. Scope S21 only; preserve S11, existing storage and upstream bilingual PR. P0: SOL/SOLT T/R, source-match correction, dual language and themes; P1: formats, frequency/points, averaging, markers and bandwidth; P2: reference trace, normalization, filter statistics, delay, USB and physical comparison. Physical RF accuracy remains an instrument test, not emulator evidence. Review map and stack before release.

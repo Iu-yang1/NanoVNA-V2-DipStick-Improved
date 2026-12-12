@@ -1,0 +1,7 @@
+# Candidate 4: one SOLT calibration for S11 and S21
+Device feedback from Candidate 3: 902–928 MHz, 201 points, marker 915 MHz S21 −0.22 dB, S11 −18.92 dB, peak −0.13 dB, SOLT ER. S21 is substantially improved; S11 reading on a through alone does not establish residual directivity. Test independent 50-ohm LOAD, OPEN and SHORT.
+- Main and transmission entry points use one four-standard wizard; save only after all four standards. Presets and manual transmission slot selection remain. Existing SOL slots remain readable for reflection if no complete covering SOLT slot exists.
+- Shared slot selection: full SOLT first, then smallest covering range; tie prefers recently saved slot during this session, otherwise first slot. Band display margin is clamped to the chosen calibration range. Recalibrate an exact existing range into its existing slot by default. No flash format change.
+- SOL inverse uses directivity-subtracted differences, with singular denominator detection; S11 independent of ER. No artificial cancellation of THRU reflection. Correct physical residual requires separate matched-load measurement.
+- Flash save errors clear cached validation and do not claim a usable saved calibration.
+- Known limitations: a T/R VNA cannot solve full two-port load-match or reverse errors; ideal O/S/L and THRU standard assumptions, interpolation resolution and physical repeatability remain. Equal-range duplicate slots are not automatically deleted; recent preference is session-local. Hardware regression pending.

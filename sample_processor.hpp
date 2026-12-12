@@ -17,6 +17,14 @@ public:
 	const int16_t* correlationTable = nullptr;
 
 	bool clipFlag = false;
+#ifdef DT_V2
+	bool discardBlock = false;
+	unsigned discardedTail=0, skipSamples=0;
+	void resync(unsigned skipped){
+		init();skipSamples=(accumPeriod-(skipped%accumPeriod))%accumPeriod;
+		discardBlock=false;discardedTail=0;
+	}
+#endif
 
 	// void emitValue(int32_t valRe, int32_t valIm)
 	emitValue_t emitValue;
@@ -29,7 +37,7 @@ public:
 		clipFlag = false;
 	}
 	void setCorrelationTable(const int16_t* table, int length) {
-		accumPhase = 0;
+		init();
 		correlationTable = table;
 		accumPeriod = length;
 	}
@@ -39,6 +47,10 @@ public:
 	bool process(uint16_t* samples, int len) {
 		uint16_t* end = samples+len*nStreams;
 		bool ret = false;
+#ifdef DT_V2
+		unsigned skip=skipSamples<(unsigned)len?skipSamples:(unsigned)len;
+		samples+=skip*nStreams;skipSamples-=skip;
+#endif
 		while(samples < end) {
 			int32_t lo_im = correlationTable[accumPhase*2];
 			int32_t lo_re = correlationTable[accumPhase*2 + 1];
@@ -59,6 +71,9 @@ public:
 					accumRe[streamNum] = accumIm[streamNum] = 0;
 				accumPhase = 0;
 				ret = true;
+#ifdef DT_V2
+				if(discardBlock){discardedTail=(end-samples)/nStreams;break;} // remaining DMA samples predate the RF switch
+#endif
 			}
 		}
 		return ret;
