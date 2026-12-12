@@ -22,3 +22,15 @@ Hardware-facing LCD, flash and RF operations are emulated. No live RF measuremen
 ### HF calibration step
 
 ![HF calibration step](calibration-step-zh.png)
+
+## Native LCD regression screenshots
+
+The main/settings and native LCD screenshots are from the fixed ARM firmware (2e3c852, CI 48932284167). Other portrait screens are from the preceding terminology revision; their renderer and catalog are unchanged.
+
+| DFU (Chinese) | Touch calibration (Chinese, landscape) |
+| --- | --- |
+| ![DFU](native/dfu-zh.png) | ![Touch calibration](native/touch-1-zh.png) |
+
+![Touch retry](native/touch-retry-zh.png)
+
+See native/ for all three touch prompts, retry, DFU and English counterparts. All native Chinese glyph tiles passed independent pixel comparison.
