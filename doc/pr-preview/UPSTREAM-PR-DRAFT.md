@@ -12,34 +12,37 @@ The following screenshots are captured from the actual ARM firmware framebuffer 
 
 | English main menu | Simplified Chinese main menu |
 | --- | --- |
-| <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/91392843c8f600df01e730732d9faf083e08e0f9/doc/pr-preview/main-en.png" alt="English main menu" width="240"> | <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/91392843c8f600df01e730732d9faf083e08e0f9/doc/pr-preview/main-zh.png" alt="Simplified Chinese main menu" width="240"> |
+| <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/88dac57fe53208da7866474c87440df36a1025d0/doc/pr-preview/main-en.png" alt="English main menu" width="240"> | <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/88dac57fe53208da7866474c87440df36a1025d0/doc/pr-preview/main-zh.png" alt="Simplified Chinese main menu" width="240"> |
 
 | English settings | Simplified Chinese settings |
 | --- | --- |
-| <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/91392843c8f600df01e730732d9faf083e08e0f9/doc/pr-preview/settings-en.png" alt="English settings" width="240"> | <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/91392843c8f600df01e730732d9faf083e08e0f9/doc/pr-preview/settings-zh.png" alt="Simplified Chinese settings" width="240"> |
+| <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/88dac57fe53208da7866474c87440df36a1025d0/doc/pr-preview/settings-en.png" alt="English settings" width="240"> | <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/88dac57fe53208da7866474c87440df36a1025d0/doc/pr-preview/settings-zh.png" alt="Simplified Chinese settings" width="240"> |
 
 <details>
 <summary>Additional Chinese UI screenshots: Antenna Check, Tune Mode, Calibration and Advanced</summary>
 
 | Antenna Check | Tune Mode |
 | --- | --- |
-| <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/91392843c8f600df01e730732d9faf083e08e0f9/doc/pr-preview/antenna-check-zh.png" alt="Chinese Antenna Check, no live RF" width="240"> | <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/91392843c8f600df01e730732d9faf083e08e0f9/doc/pr-preview/tune-zh.png" alt="Chinese Tune Mode, no live RF" width="240"> |
+| <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/88dac57fe53208da7866474c87440df36a1025d0/doc/pr-preview/antenna-check-zh.png" alt="Chinese Antenna Check, no live RF" width="240"> | <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/88dac57fe53208da7866474c87440df36a1025d0/doc/pr-preview/tune-zh.png" alt="Chinese Tune Mode, no live RF" width="240"> |
 
-| Calibration | Advanced |
+| Calibration (current band selected) | Advanced |
 | --- | --- |
-| <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/91392843c8f600df01e730732d9faf083e08e0f9/doc/pr-preview/calibration-zh.png" alt="Chinese calibration menu" width="240"> | <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/91392843c8f600df01e730732d9faf083e08e0f9/doc/pr-preview/advanced-zh.png" alt="Chinese advanced menu" width="240"> |
+| <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/88dac57fe53208da7866474c87440df36a1025d0/doc/pr-preview/calibration-zh.png" alt="Chinese calibration menu" width="240"> | <img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/88dac57fe53208da7866474c87440df36a1025d0/doc/pr-preview/advanced-zh.png" alt="Chinese advanced menu" width="240"> |
+
+<img src="https://raw.githubusercontent.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/88dac57fe53208da7866474c87440df36a1025d0/doc/pr-preview/calibration-step-zh.png" alt="HF calibration step" width="240">
 
 </details>
 
-[Full-resolution screenshots and checksums](https://github.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/tree/91392843c8f600df01e730732d9faf083e08e0f9/doc/pr-preview) · [Screenshot generation workflow](https://github.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/actions/runs/48929467938)
+[Full-resolution screenshots and checksums](https://github.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/tree/88dac57fe53208da7866474c87440df36a1025d0/doc/pr-preview) · [Screenshot generation workflow](https://github.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/actions/runs/48930907580)
 
 ## Changes
 
 ### Localization
 
-- Added 326 translated UI strings and a subset of 415 Chinese glyphs.
+- Added 327 translated UI strings, two intentionally untranslated HF calibration labels, and a subset of 412 Chinese glyphs.
 - Added runtime English / Simplified Chinese language selection in Settings.
 - Language preferences are retained across power cycles; English remains the default.
+- Reviewed the Chinese RF terminology: standard Smith chart, resistance/reactance, marker, SWR minima, band limits, and calibration terminology. Retain the original HF calibration labels, use the Chinese equivalent of Current band, and translate SAA-2N-specific port instructions.
 - Added mixed-language rendering, text measurement, alignment, and wrapping support.
 
 ### Font rendering
@@ -66,13 +69,13 @@ Chinese glyphs are decoded individually using a small stack-local buffer, avoidi
 
 | Metric | Upstream V2-0.6 | Bilingual build |
 |---|---:|---:|
-| Firmware binary size | 174,632 B | 173,020 B |
+| Firmware binary size | 174,632 B | 173,180 B |
 | Available application Flash | 180,224 B | 180,224 B |
-| Flash usage | 96.90% | 96.00% |
-| Remaining application Flash | 5,592 B | 7,204 B |
+| Flash usage | 96.90% | 96.09% |
+| Remaining application Flash | 5,592 B | 7,044 B |
 | Supported UI languages | English | English / Simplified Chinese |
 
-The resulting firmware is **1,612 bytes smaller than the published upstream V2-0.6 binary**, despite the additional localization functionality. Static RAM usage is 44,492 bytes, unchanged from the pre-compression bilingual build.
+The resulting firmware is **1,452 bytes smaller than the published upstream V2-0.6 binary**, despite the additional localization functionality. Static RAM usage is 44,492 bytes, unchanged from the pre-compression bilingual build.
 
 The upstream size comparison uses the published V2-0.6 release asset rather than an identical-toolchain rebuild.
 
@@ -85,19 +88,19 @@ The implementation has been developed and tested for the SAA-2N hardware configu
 ## Validation
 
 - ARM firmware compilation and application Flash capacity checks.
-- Pixel-exact comparison of all 415 Chinese glyphs against the uncompressed bilingual reference.
-- Byte-for-byte comparison of all 326 translated strings.
+- Pixel-exact comparison of all 412 Chinese glyphs against an uncompressed reference generated from the reviewed catalog.
+- Byte-for-byte comparison of all 329 catalog entries (including two English labels).
 - Small-font rendering on light and dark backgrounds and LCD strip-rendering consistency tests.
 - ARM Unicorn UI emulator tests, including language switching in both directions and preference restoration after simulated restart.
-- Physical SAA-2N testing, including iterative improvements to Chinese font readability and user acceptance of the compressed version.
+- Physical SAA-2N testing of the previously released compressed version. The terminology-only revision is verified by host tests and the ARM emulator; physical retesting of this revision is pending.
 
 A separate instrument-level RF regression and quantitative LCD refresh-performance benchmark have not been performed.
 
 ## Test firmware
 
-[Released SAA-2N bilingual firmware](https://github.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/releases/tag/V2-0.6-bilingual.1) (173,020 bytes)
+[Released SAA-2N bilingual firmware](https://github.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/releases/tag/V2-0.6-bilingual.2) (173,180 bytes)
 
-[CI validation](https://github.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/actions/runs/48927994971) · [Release build](https://github.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/actions/runs/48928636273)
+[CI validation](https://github.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/actions/runs/48930837437) · [Release build](https://github.com/Iu-yang1/NanoVNA-V2-DipStick-Improved/actions/runs/48930907580)
 
 ## Font licensing
 
