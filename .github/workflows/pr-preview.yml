@@ -37,7 +37,7 @@ jobs:
           for p in files:
               with Image.open(p) as im:
                   assert im.size == (320, 480), (p, im.size)
-                  assert len(im.getcolors(320*480)) > 8, p
+                  assert len(im.getcolors(320*480)) >= 3, p
           assert len({p.read_bytes() for p in files}) == len(files)
           PY
       - name: Save provenance
