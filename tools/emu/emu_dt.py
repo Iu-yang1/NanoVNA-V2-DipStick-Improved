@@ -181,6 +181,7 @@ def tx_collect(uc,addr,size,_):
     n=tx_points()
     data=tx_ptr('dt_cal_data')
     vals={0:(0.,0.),1:(1.,0.),2:(-1.,0.),3:(1.,0.)}
+    if typ==0 and state.pop('tx_bad_sol',False): vals[0]=(1.,0.)
     uc.mem_write(data+typ*201*8,struct.pack('<ff',*vals[typ])*n)
     if typ==3:
         uc.mem_write(data+6*201*8,bytes(n*8))
@@ -403,6 +404,7 @@ for step in script.split(','):
     elif step.startswith('ASSERT_HOLD:'):
         assert uc.mem_read(S('dt_tx_held'),1)[0]==int(step.split(':')[1]),step
     elif step == 'TXTIMEOUT': state['tx_fail']=True
+    elif step == 'TXBAD_SOL': state['tx_bad_sol']=True
     elif step.startswith('ASSERT_CAL:'):
         expected=int(step.split(':')[1],0)
         actual=struct.unpack('<H',uc.mem_read(tx_ptr('dt_cal_status_ptr'),2))[0]

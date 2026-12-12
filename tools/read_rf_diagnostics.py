@@ -3,13 +3,15 @@
 import argparse
 import json
 import struct
-import serial
-
 def read_snapshot(port):
+    import serial
     with serial.Serial(port, 115200, timeout=3) as conn:
         conn.reset_input_buffer()
         conn.write(bytes((0x20, 0xed, 0)))
         raw = conn.read(172)
+    return parse_snapshot(raw)
+
+def parse_snapshot(raw):
     if len(raw) != 172:
         raise RuntimeError(f"Expected 172 bytes, received {len(raw)}; check firmware and COM port")
     magic, valid, retries, *clips = struct.unpack_from("<7I", raw)

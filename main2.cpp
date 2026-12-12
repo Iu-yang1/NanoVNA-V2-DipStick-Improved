@@ -367,21 +367,27 @@ __attribute__((optimize("O2"))) static void updateIFrequency(freqHz_t txFreqHz) 
 		lo_freq = 6000;
 		adf4350_freqStep = 6000;
 		vnaMeasurement.setCorrelationTable(sinROM200x1, 200);
+#ifndef DT_V2
 		vnaMeasurement.adcFullScale = 10000 * 200 * 200;
+#endif
 		vnaMeasurement.gainMax = 0;
 		vnaMeasurement.currThruGain = 0;
 	} else if(txFreqHz <= 350000) { //|| (txFreqHz > 149000000 && txFreqHz < 151000000)) {
 		lo_freq = 12000;
 		adf4350_freqStep = 12000;
 		vnaMeasurement.setCorrelationTable(sinROM100x1, 100);
+#ifndef DT_V2
 		vnaMeasurement.adcFullScale = 10000 * 100 * 100;
+#endif
 		vnaMeasurement.gainMax = 0;
 		vnaMeasurement.currThruGain = 0;
 	} else {
 		lo_freq = 150000;
 		adf4350_freqStep = 10000;
 		vnaMeasurement.setCorrelationTable(sinROM10x2, 20);
+#ifndef DT_V2
 		vnaMeasurement.adcFullScale = 10000 * 48 * 20;
+#endif
 		vnaMeasurement.gainMax =
 #ifdef DT_V2
 			gainCalMax;
@@ -398,12 +404,16 @@ __attribute__((optimize("O2"))) static void updateIFrequency(freqHz_t txFreqHz) 
 			lo_freq = 12500;
 			adf4350_freqStep = 12500;
 			vnaMeasurement.setCorrelationTable(sinROM24x2, 48);
+#ifndef DT_V2
 			vnaMeasurement.adcFullScale = 20000 * 48 * 48;
+#endif
 		} else {
 			lo_freq = 6250;
 			adf4350_freqStep = 6250;
 			vnaMeasurement.setCorrelationTable(sinROM48x1, 48);
+#ifndef DT_V2
 			vnaMeasurement.adcFullScale = 20000 * 48 * 48;
+#endif
 		}
 	} else {
 		// 6.0/12.0kHz IF
@@ -411,12 +421,16 @@ __attribute__((optimize("O2"))) static void updateIFrequency(freqHz_t txFreqHz) 
 			lo_freq = 12000;
 			adf4350_freqStep = 12000;
 			vnaMeasurement.setCorrelationTable(sinROM25x2, 50);
+#ifndef DT_V2
 			vnaMeasurement.adcFullScale = 20000 * 48 * 50;
+#endif
 		} else {
 			lo_freq = 6000;
 			adf4350_freqStep = 6000;
 			vnaMeasurement.setCorrelationTable(sinROM50x1, 50);
+#ifndef DT_V2
 			vnaMeasurement.adcFullScale = 20000 * 48 * 50;
+#endif
 		}
 	}
 #endif
@@ -914,6 +928,7 @@ static void cmdRegisterWrite(int address) {
 	if(address==0xed){
 		// Explicit opt-in diagnostic request, no change to normal USB FIFO.
 		struct {uint32_t magic,valid,retries,clips[4];float gains[8];RfLastObservation last;uint32_t calStatus;float standards[14];} d{};
+		static_assert(sizeof d==172,"RF diagnostic wire layout");
 		nvic_disable_irq(NVIC_TIM1_UP_IRQ);
 		d.magic=0x32444752u;d.valid=gainCalMax;d.retries=vnaMeasurement.gainRetries;
 		memcpy(d.clips,rfClipCount,sizeof d.clips);memcpy(d.gains,gainTable,sizeof d.gains);
@@ -1735,9 +1750,12 @@ bool dt_host_collect_blocking(int type,bool transmission) {
 		collectMeasurementState = 0;
 		calSweep.reset();
 		current_props._cal_status &= ~(1 << type);
-		vnaMeasurement.ecalIntervalPoints = MEASUREMENT_ECAL_INTERVAL;
-		vnaMeasurement.nPeriodsMultiplier = 1;
-		vnaMeasurement.measurement_mode = (enum MeasurementMode) current_props._measurement_mode;
+		// The interrupted standard may have changed only part of ECAL.
+		ecalState=ECAL_STATE_MEASURING;ecalSweep.reset();
+		vnaMeasurement.ecalIntervalPoints=1;
+		vnaMeasurement.nPeriodsMultiplier=1;
+		vnaMeasurement.measurement_mode=MEASURE_MODE_FULL;
+		vnaMeasurement.resetSweep();
 		nvic_enable_irq(NVIC_TIM1_UP_IRQ);
 		dt_run_one_event();
 		if(!dt_collect_done){current_props._cal_status&=~(1<<type);}

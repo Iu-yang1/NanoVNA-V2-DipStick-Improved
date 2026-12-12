@@ -9,6 +9,17 @@ void VNAMeasurement::init() {
 	sampleProcessor.init();
 }
 void VNAMeasurement::setCorrelationTable(const int16_t* table, int length) {
+#ifdef DT_V2
+	// A 2000-count coherent ADC sine contributes half the sum of the
+	// window magnitudes, scaled by the correlator's divisor of 512.
+	if(sampleProcessor.correlationTable!=table||sampleProcessor.accumPeriod!=length){
+		float weight=0;
+		for(int i=0;i<length;i++){
+			float a=table[2*i],b=table[2*i+1];weight+=sqrtf(a*a+b*b);
+		}
+		adcFullScale=weight*(2000.f/1024.f);
+	}
+#endif
 	sampleProcessor.setCorrelationTable(table, length);
 	sampleProcessor.emitValue = _emitValue_t {this};
 }
@@ -38,7 +49,7 @@ void VNAMeasurement::setMeasurementPhase(VNAMeasurementPhases ph) {
 	currDP_im = 0;
 	gainChangeOccurred = false;
 #ifdef DT_V2
-	phaseClipped=false;
+	phaseClipped=false;gainReduced=false;
 	sampleProcessor.discardBlock=true;
 #endif
 #ifdef BOARD_DISABLE_ECAL
@@ -115,7 +126,7 @@ void VNAMeasurement::sampleProcessor_emitValue(int32_t valRe, int32_t valIm, boo
 				gainChanged(activeGain);
 				++gainRetries;
 				periodCounterSwitch=0;currDP_re=currDP_im=0;
-				phaseClipped=false;gainChangeOccurred=true;
+				phaseClipped=false;gainChangeOccurred=true;gainReduced=true;
 				sampleProcessor.clipFlag=false;sampleProcessor.discardBlock=true;
 				return;
 			}
@@ -172,9 +183,11 @@ void VNAMeasurement::sampleProcessor_emitValue(int32_t valRe, int32_t valIm, boo
 			setMeasurementPhase(VNAMeasurementPhases::THRU);
 			break;
 		case VNAMeasurementPhases::THRU:
-			if(currThruGain < gainMax && !gainChangeOccurred
+			if(currThruGain < gainMax
 #ifdef DT_V2
-				&& !fixedGainCalibration && !phaseClipped
+				&& !gainReduced && !fixedGainCalibration && !phaseClipped
+#else
+				&& !gainChangeOccurred
 #endif
 			) {
 				float mag = abs(currDP);
