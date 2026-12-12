@@ -28,6 +28,8 @@ jobs:
           /tmp/test_transmission
           c++ -std=c++17 -O2 -Wall -Wextra tests/test_solt.cpp common.cpp -o /tmp/test_solt
           /tmp/test_solt
+          cc -std=c11 -O2 -Wall -Wextra tests/test_cal_select.c -o /tmp/test_cal_select
+          /tmp/test_cal_select
           c++ -std=c++17 -O2 -ffast-math -Wall -Wextra tests/test_rf_observation.cpp -o /tmp/test_rf_observation
           /tmp/test_rf_observation
           c++ -std=c++17 -DDT_V2 -Itests/rf_stubs -O2 tests/test_vna_state.cpp vna_measurement.cpp sin_rom.cpp -o /tmp/test_vna_state
@@ -68,9 +70,9 @@ jobs:
           for theme in ('dt','night','day','phosphor','cb'):
               assert (p/(theme+'-en.png')).read_bytes() != (p/(theme+'-zh.png')).read_bytes()
           PY
-      - name: Exercise independent SOL calibration with invalid LOAD retry
+      - name: Exercise unified SOLT from main menu with invalid LOAD retry
         run: |
-          python3 tools/emu/emu_dt.py binary.bin binary.elf s21-screens 'TXFIXTURE,P:120:220,C,C,ASSERT_CAL:0,SHOT:sol-open-en,C,ASSERT_CAL:2,C,ASSERT_CAL:6,TXBAD_SOL,C,ASSERT_CAL:7,ASSERT_TX_SAVE:0,SHOT:sol-invalid-en,LANG:1,SHOT:sol-invalid-zh,C,ASSERT_CAL:263,ASSERT_TX_SAVE:1,SHOT:sol-done-zh'
+          python3 tools/emu/emu_dt.py binary.bin binary.elf s21-screens 'TXFIXTURE,P:120:220,C,ASSERT_CAL:0,SHOT:unified-open-en,C,ASSERT_CAL:2,C,ASSERT_CAL:6,TXBAD_SOL,C,ASSERT_CAL:7,ASSERT_TX_SAVE:0,SHOT:unified-invalid-en,LANG:1,SHOT:unified-invalid-zh,C,ASSERT_CAL:7,ASSERT_TX_SAVE:0,SHOT:unified-thru-zh,C,ASSERT_CAL:1295,ASSERT_TX_SAVE:1,SHOT:unified-done-zh'
       - name: Upload S21 emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4

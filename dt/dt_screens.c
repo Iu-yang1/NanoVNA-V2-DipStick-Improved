@@ -720,15 +720,14 @@ static void build_cal_done(const dt_model_t *m) {
     dt_text(80, 40, &dt_font_title, T->warn, DT_LEFT, "Not saved");
     dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT, "Measured, but flash didn't keep it");
     wrap(18, 112, DT_W - 36, &dt_font_body, T->para,
-         "The calibration works until you switch off, but it did not save. On H4s whose chip reports 128 KB of flash, "
-         "the upper flash is not guaranteed. Try once more; if it fails again, please open an issue on GitHub.", 18);
+         "Calibration was not saved. Retry before measuring.", 18);
     soft_keys(m);
     return;
   }
   dt_frame(18, 40, 48, 48, 3, T->good);
   check_mark(28, 52, 28, 5, T->good);
   dt_text(80, 40, &dt_font_title, T->strong, DT_LEFT, "Calibrated");
-  dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT, m->cal_total==4?"SOLT (T/R)":"PORT 1 " MDOT " open, short, load");
+  dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT, "SOLT: S11 + S21");
   int y = 112, rh = 32;
   dt_hline(0, y - 1, DT_W, 1, T->border);
   p = dt_fmt_freq(b, m->cal_lo); p = cat(p, " " NDASH " "); dt_fmt_freq(p, m->cal_hi);

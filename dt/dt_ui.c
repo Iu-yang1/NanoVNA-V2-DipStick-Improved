@@ -47,7 +47,7 @@ void lcd_set_flip(bool flip);
 #define DT_THEME_IDX     ((DT_CFG_THEME & 0x0F) % DT_THEME_COUNT)
 #define DT_COAX_IDX      ((DT_CFG_THEME >> 4) % DT_COAX_COUNT)
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV, V_TX, V_TX_MENU, V_CAL_KIND, V_TX_EXTRA, V_TX_ANALYSIS, V_TX_SLOT };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV, V_TX, V_TX_MENU, V_TX_EXTRA, V_TX_ANALYSIS, V_TX_SLOT };
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -230,7 +230,7 @@ static int8_t dt_battery_pct(void) {
   return p < 0 ? 0 : p > 100 ? 100 : p;
 }
 
-static bool dt_cal_ok(void) { return (cal_status & CALSTAT_APPLY) != 0; }
+static bool dt_cal_ok(void) { return (cal_status & (CALSTAT_APPLY|CALSTAT_SOL))==(CALSTAT_APPLY|CALSTAT_SOL) && frequency0>=cal_frequency0 && frequency1<=cal_frequency1; }
 // For the status bar: 1 calibrated, 2 a built-in starter (approximate), 0 none
 static int dt_cal_state(void) { return !dt_cal_ok() ? 0 : current_props._reserved == DT_CAL_STARTER ? 2 : 1; }
 // Any calibration made on this unit (not a built-in starter)?
@@ -411,15 +411,7 @@ static bool dt_tx_cal(void) {
     && cal_frequency0<=U.tx_lo && cal_frequency1>=U.tx_hi;
 }
 static void dt_tx_apply(void) {
-  int slot=-1; freq_t span=0;
-  for(int i=0;i<SAVEAREA_MAX;i++){
-    const properties_t *p=get_properties(i);
-    if(!p || (p->_cal_status&(CALSTAT_APPLY|CALSTAT_THRU|CALSTAT_SOL))!=(CALSTAT_APPLY|CALSTAT_THRU|CALSTAT_SOL)
-       || p->_cal_frequency0>U.tx_lo || p->_cal_frequency1<U.tx_hi)continue;
-    freq_t s=p->_cal_frequency1-p->_cal_frequency0;
-    if(slot<0||s<span||(s==span&&i==U.tx_slot)){slot=i;span=s;}
-  }
-  if(slot<0)slot=dt_cal_slot_for(U.tx_lo,U.tx_hi);
+  int slot=dt_cal_slot_for(U.tx_lo,U.tx_hi);
   if(slot>=0 && load_properties(slot))slot=-1;
   if(slot<0)cal_status=0;
   else U.tx_slot=slot;
@@ -432,7 +424,7 @@ static void dt_tx_apply(void) {
   U.have=false;U.tx_hold=0;U.tx_single=0;U.tx_mk=U.tx_n/2;U.tx_delta_on=0;U.tx_ref=0;U.tx_norm=0;
 }
 static void dt_tx_open(void){
-  if(!U.tx_n){U.tx_n=SWEEP_POINTS_MAX;U.tx_avg=1;U.tx_aperture=1;U.tx_drop=3;
+  if(!U.tx_n){U.tx_slot=DT_CAL_BAND_SLOT;U.tx_n=SWEEP_POINTS_MAX;U.tx_avg=1;U.tx_aperture=1;U.tx_drop=3;
     U.tx_lo=dt_band>=0?dt_band_lo(dt_band):420000000;
     U.tx_hi=dt_band>=0?dt_band_hi(dt_band):450000000;}
   dt_tx_apply();dt_go(V_TX,0);
@@ -444,7 +436,7 @@ static const char *const dt_menu_notes[] = {
   "One frequency, live: SWR, impedance and L or C. For adjusting a tuner, a whip or a match.",
   "Length, loss and open or shorted far end of a coax run. Leave the far end open.",
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
-  "Step-by-step open, short and load calibration on PORT 1.",
+  "One SOLT for S11 and S21. Prepare OPEN, SHORT, LOAD and THRU.",
   "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
   "Charts across the band and Coax Test, for when you want more than the SWR number.",
   "S21 magnitude, phase, delay and filter response.",
@@ -471,7 +463,7 @@ static const char *dt_help_text(uint8_t view) {
                           "#GETTING AROUND\nRoll the jog to move (hold it to keep going), push it to open. Hold the push to go back. You can also tap rows and the keys along the bottom. Tap a title with a ? for its help page.\n"
 #endif
 #ifdef DT_V2
-                          "#FIRST TIME\nCalibrate once per range with the OPEN, SHORT and LOAD from the box. Until then no reading can be trusted.";
+                          "#FIRST TIME\nCalibrate once per range with OPEN, SHORT, LOAD and THRU for both S11 and S21.";
 #else
                           "#FIRST TIME\nCalibrate once per range with the OPEN, SHORT and LOAD from the box. Until then the built-in STARTER calibrations give rough readings.";
 #endif
@@ -534,8 +526,8 @@ static void dt_build_model(void) {
       if (n) { char *p = dt_fmt_uint(cnt, n); strcpy(p, " saved"); M.items[M_SAVED].value = cnt; }
       else M.items[M_SAVED].value = "none"; }
     M.items[M_ADV].value = "charts, coax"; M.items[M_TX].value = "S21";
-    M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_state() == 1 ? (dt_lang_zh() ? "CAL OK" : "OK") : "NEEDED";
-    M.items[M_CAL].value_good = any_cal && dt_cal_state() == 1;
+    M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_ok() ? ((cal_status&CALSTAT_THRU)?"SOLT":"SOL only") : "NEEDED";
+    M.items[M_CAL].value_good = any_cal && dt_cal_ok() && (cal_status&CALSTAT_THRU);
     M.items[M_CAL].value_warn = !M.items[M_CAL].value_good;
     M.n_items = M_COUNT;
 #ifdef DT_FV2
@@ -645,12 +637,6 @@ static void dt_build_model(void) {
     dt_set_keys("UP", "DOWN", "BACK", "SELECT");
     break;
   }
-  case V_CAL_KIND:
-    M.screen=DT_SCR_LIST;M.title="Calibration type";M.n_items=2;
-    M.items[0].label="SOL";M.items[0].value="S11";
-    M.items[1].label="SOLT (T/R)";M.items[1].value="S11 + S21";
-    M.note="Choose reflection or transmission calibration.";
-    dt_set_keys("UP","DOWN","BACK","START");break;
   case V_TX_MENU: {
     static char v[5][24];
     M.screen=DT_SCR_LIST; M.title="Transmission";M.n_items=TX_MENU_COUNT;
@@ -676,15 +662,15 @@ static void dt_build_model(void) {
     dt_set_keys("UP","DOWN","BACK","SELECT");break;
   }
   case V_TX_SLOT: {
-    static char lab[SAVEAREA_MAX][10], val[SAVEAREA_MAX][32];
+    static char lab[SAVEAREA_MAX][10], val[SAVEAREA_MAX][40];
     M.screen=DT_SCR_LIST;M.title="Save calibration";M.n_items=SAVEAREA_MAX;
     for(int i=0;i<SAVEAREA_MAX;i++){
       strcpy(lab[i],"SLOT ");dt_fmt_uint(lab[i]+5,i+1);M.items[i].label=lab[i];
       const properties_t *p=get_properties(i);
-      if(p){char *q=dt_fmt_freq(val[i],p->_cal_frequency0);q=dt_cat(q,"-");dt_fmt_freq(q,p->_cal_frequency1);M.items[i].value=val[i];}
+      if(p){char *q=dt_fmt_freq(val[i],p->_cal_frequency0);q=dt_cat(q,"-");q=dt_fmt_freq(q,p->_cal_frequency1);dt_cat(q,(p->_cal_status&CALSTAT_THRU)?" T":" R");M.items[i].value=val[i];}
       else M.items[i].value="empty";
     }
-    M.note="Selected slot will be replaced.";
+    M.note="SOLT calibrates S11 and S21. Selected slot will be replaced.";
     dt_set_keys("UP","DOWN","BACK","START");break;
   }
   case V_TX_ANALYSIS: {
@@ -749,7 +735,7 @@ static void dt_build_model(void) {
 #endif
     M.n_items = DT_CAL_PRESETS;
     if (dt_band >= 0) { M.items[DT_CAL_PRESETS].label = "This band only"; M.items[DT_CAL_PRESETS].value = dt_bands[dt_band].name; M.n_items = DT_CAL_PRESETS + 1; }
-    M.note = "You need the OPEN, SHORT and LOAD from the kit. Takes about a minute, and every band in the range is then ready to measure.";
+    M.note = "One SOLT for S11 and S21. Prepare OPEN, SHORT, LOAD and THRU.";
     dt_set_keys("UP", "DOWN", "BACK", "START");
     break;
   case V_CAL_STEP:
@@ -763,7 +749,7 @@ static void dt_build_model(void) {
     else                 dt_set_keys("BACK", "MEASURE", NULL, NULL);
     break;
   case V_CAL_DONE: {
-    M.screen = DT_SCR_CAL_DONE; M.title = "CALIBRATE"; M.cal = 1; M.cal_save_bad = U.cal_save_bad;
+    M.screen = DT_SCR_CAL_DONE; M.title = "CALIBRATE"; M.cal = !U.cal_save_bad; M.cal_save_bad = U.cal_save_bad;
     M.cal_total=U.cal_total; M.cal_name = dt_cal_name; M.cal_lo = cal_frequency0; M.cal_hi = cal_frequency1; M.cal_points = cal_sweep_points;
     int first = -1, last = -1;
     for (int b = 0; b < DT_BAND_COUNT && M.cal_band_n < 12; b++)
@@ -1174,7 +1160,7 @@ void dt_ui_start(void) {
   int b = (int)DT_BAND_NUM - 1;
   if (b >= 0 && b < DT_BAND_COUNT && dt_band_cal_slot(b) >= 0) {
     dt_select_band(b);
-    dt_go(V_CHECK, 0);
+    U.have=false;dt_go(V_CHECK, 0);
   }
 }
 
@@ -1186,13 +1172,21 @@ static const uint8_t dt_cal_type[4] = {CAL_OPEN, CAL_SHORT, CAL_LOAD, CAL_THRU};
 static void dt_cal_begin(uint8_t range) {
   freq_t lo, hi;
   U.cal_range = range;
-  if (U.cal_tx) {lo=U.tx_lo;hi=U.tx_hi;strcpy(dt_cal_name,"S21");dt_tx_capture(true,false);U.tx_hold=0;U.tx_single=0;}
+  U.cal_total=4;U.have=false;
+  if (U.cal_tx) {lo=U.tx_lo;hi=U.tx_hi;strcpy(dt_cal_name,"S11/S21");dt_tx_capture(true,false);U.tx_hold=0;U.tx_single=0;}
   else if (range < DT_CAL_PRESETS) {
     lo = dt_cal_ranges[range].lo; hi = dt_cal_ranges[range].hi;
     strcpy(dt_cal_name, dt_cal_ranges[range].name);
   } else {
     dt_view_range(dt_band, &lo, &hi);
     strcpy(dt_cal_name, dt_bands[dt_band].name);
+  }
+  if(!U.cal_tx){
+    U.tx_slot=range<DT_CAL_PRESETS?dt_cal_ranges[range].slot:DT_CAL_BAND_SLOT;
+    int existing=dt_cal_slot_for(lo,hi);
+    const properties_t *q=existing>=0?get_properties(existing):NULL;
+    if(q&&q->_cal_frequency0==lo&&q->_cal_frequency1==hi)U.tx_slot=existing;
+    dt_tx_capture(false,false);dt_tx_delay(0);
   }
   cal_status = 0;
   set_sweep_points(U.cal_tx?U.tx_n:SWEEP_POINTS_MAX);
@@ -1275,25 +1269,27 @@ static void dt_cal_advance(void) {
   U.cal_warn = 0;
   U.cal_done |= 1 << U.cal_step;
   if (U.cal_step + 1 < U.cal_total) { U.cal_step++; U.dirty = true; return; }
-  // All three done: compute and save
-  if(U.cal_total==4)cal_status|=CALSTAT_ENHANCED_RESPONSE;
+  // A single four-standard transaction serves both workspaces.
+  if((cal_status&(CALSTAT_SOL|CALSTAT_THRU))!=(CALSTAT_SOL|CALSTAT_THRU)){U.cal_warn=7;return;}
+  cal_status|=CALSTAT_ENHANCED_RESPONSE;
   if(U.cal_tx)U.tx_raw=0;
   cal_done();
   dt_cal_repair();                           // spikes where the generator changes mode
 #ifdef DT_V2
-  int slot = U.cal_tx ? U.tx_slot : U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : DT_CAL_BAND_SLOT;
+  int slot=U.tx_slot;
 #else
   int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : 3 + (dt_band & 3);
 #endif
   current_props._reserved = 0;               // a new calibration is never "imported"
   U.cal_save_bad = caldata_save(slot) != 0 || !caldata_verify(slot);
-  if (U.cal_save_bad) DT_LOG("cal save %d did not verify", slot);
+  if(U.cal_save_bad){cal_status&=~CALSTAT_APPLY;DT_LOG("cal save %d did not verify",slot);}
+  else dt_cal_prefer(slot);
   dt_go(V_CAL_DONE, 0);
 }
 
 // The SHORT step showed the OPEN was really a LOAD: back to step 1
 static void dt_cal_redo_open(void) {
-  U.cal_step = 0; U.cal_done = 0; U.cal_warn = 0;
+  cal_status=0;U.cal_step = 0; U.cal_done = 0; U.cal_warn = 0;
   U.dirty = true;
 }
 
@@ -1301,7 +1297,7 @@ static void dt_cal_measure(void) {
   U.cal_busy = 1; U.cal_warn = 0;
   dt_render();                                     // show "measuring" first
   last_button = 0;
-  bool ok=cal_collect(dt_cal_type[U.cal_step],U.cal_total==4);
+  bool ok=cal_collect(dt_cal_type[U.cal_step],true);
   U.cal_busy = 0;
   U.cal_warn = ok?dt_cal_check(U.cal_step):5;
   if (!U.cal_warn) dt_cal_advance();
@@ -1520,7 +1516,6 @@ static int dt_list_len(void) {
     case V_TX_MENU: return TX_MENU_COUNT;
     case V_TX_EXTRA: return TX_EXTRA_COUNT;
     case V_TX_SLOT: return SAVEAREA_MAX;
-    case V_CAL_KIND: return 2;
     case V_ADV:       return A_COUNT;
     case V_MULTI:     return U.multi_n;
     case V_GROUPS:    return DT_GROUPS;
@@ -1600,9 +1595,8 @@ static void dt_back(void) {
     case V_TX_EXTRA: dt_go(V_TX_MENU,12);break;
     case V_TX_ANALYSIS: dt_go(V_TX_EXTRA,6);break;
     case V_TX_SLOT: dt_go(V_TX_EXTRA,7);break;
-    case V_CAL_KIND: dt_go(V_CAL_SETUP,U.cal_range);break;
     case V_CAL_SETUP: dt_go(V_MENU, M_CAL); break;
-    case V_CAL_STEP:  if(U.cal_tx)dt_tx_open();else {if(dt_band>=0)dt_select_band(dt_band);else {int s=dt_any_cal_slot();if(s>=0)load_properties(s);}dt_go(V_CAL_KIND,U.cal_total==4);}break;
+    case V_CAL_STEP:  if(U.cal_tx)dt_tx_open();else {if(dt_band>=0)dt_select_band(dt_band);else {int s=dt_any_cal_slot();if(s>=0)load_properties(s);}dt_go(V_CAL_SETUP,U.cal_range);}break;
     case V_CAL_DONE:  if(U.cal_tx){U.have=false;dt_go(V_TX,0);}else dt_go(V_MENU, M_CHECK);break;
     case V_SETTINGS:  dt_go(V_MENU, M_SETTINGS); break;
     case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
@@ -1635,7 +1629,7 @@ static void dt_chart_open(int chart) {
 static void dt_open_check(void) {
   if (dt_band >= 0) dt_select_band(dt_band);       // reloads the best calibration for the band
   else dt_enter();
-  dt_go(V_CHECK, 0);
+  U.have=false;dt_go(V_CHECK, 0);
 }
 
 static void dt_open_band(int b) {
@@ -1903,8 +1897,7 @@ static void dt_select(void) {
     break;
   }
   case V_BANDS:     dt_open_band(dt_groups[U.group].first + U.sel); break;
-  case V_CAL_SETUP: U.cal_tx=0;U.cal_range=U.sel;dt_go(V_CAL_KIND,0);break;
-  case V_CAL_KIND: U.cal_total=U.sel?4:3;dt_cal_begin(U.cal_range);break;
+  case V_CAL_SETUP: U.cal_tx=0;dt_cal_begin(U.sel);break;
   case V_TX: U.tx_fmt=(U.tx_fmt+1)%TX_FORMATS;U.dirty=true;break;
   case V_TX_MENU:
     switch(U.sel){
@@ -1929,11 +1922,11 @@ static void dt_select(void) {
       case 4:if(U.tx_ref)U.tx_ref=3-U.tx_ref;break;
       case 5:if(U.tx_ref){U.tx_norm^=1;U.tx_fmt=TX_DB;}break;
       case 6:dt_go(V_TX_ANALYSIS,0);return;
-      case 7:dt_go(V_TX_SLOT,DT_CAL_BAND_SLOT);return;
+      case 7:dt_go(V_TX_SLOT,U.tx_slot);return;
       case 8:if(U.tx_raw){dt_tx_apply();}else{cal_status&=~CALSTAT_APPLY;U.tx_raw=1;U.have=false;U.tx_hold=0;U.tx_ref=U.tx_norm=0;dt_tx_capture(true,false);}break;
       case 9:U.tx_mark^=1;break;
     }U.dirty=true;break;
-  case V_TX_SLOT:U.tx_slot=U.sel;U.cal_tx=1;U.cal_total=4;dt_cal_begin(DT_CAL_PRESETS);return;
+  case V_TX_SLOT:U.tx_slot=U.sel;U.cal_tx=1;dt_cal_begin(DT_CAL_PRESETS);return;
   case V_TX_ANALYSIS:dt_back();break;
   case V_CAL_DONE:  if(U.cal_tx){U.have=false;U.tx_ref=U.tx_norm=0;dt_go(V_TX,0);}else dt_open_check(); break;
   case V_SETTINGS:
@@ -2082,7 +2075,7 @@ static void dt_key(int k) {
   case V_TX:
     if(k==0)dt_select();
     if(k==1){U.tx_hold^=1;dt_tx_capture(true,U.tx_hold);if(!U.tx_hold)U.have=false;U.dirty=true;}
-    if(k==2){if(dt_tx_cal()){cal_status^=CALSTAT_ENHANCED_RESPONSE;dt_tx_capture(true,false);U.tx_hold=0;U.have=false;U.tx_ref=U.tx_norm=0;U.dirty=true;}else{dt_go(V_TX_SLOT,DT_CAL_BAND_SLOT);}}
+    if(k==2){if(dt_tx_cal()){cal_status^=CALSTAT_ENHANCED_RESPONSE;dt_tx_capture(true,false);U.tx_hold=0;U.have=false;U.tx_ref=U.tx_norm=0;U.dirty=true;}else{dt_go(V_TX_SLOT,U.tx_slot);}}
     if(k==3)dt_go(V_TX_MENU,0);
     if(k==4)dt_back();break;
   case V_CAL_STEP:

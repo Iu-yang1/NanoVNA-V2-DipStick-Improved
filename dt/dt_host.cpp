@@ -129,7 +129,7 @@ static const properties_t *slot_ptr(int id) {
 const void *get_properties(int id) {
 	static dt_props_view view[SAVEAREA_MAX];
 	const properties_t *p = slot_ptr(id);
-	if (!p) return nullptr;
+	if (!p || p->_sweep_points<2 || p->_sweep_points>SWEEP_POINTS_MAX || p->startFreqHz()>=p->stopFreqHz()) return nullptr;
 	dt_props_view &v = view[id];
 	v.cal_f0 = v.f0 = (uint32_t) p->startFreqHz();
 	v.cal_f1 = v.f1 = (uint32_t) p->stopFreqHz();
@@ -139,6 +139,7 @@ const void *get_properties(int id) {
 	return &v;
 }
 int load_properties(int id) {
+	if(!get_properties(id))return -1;
 	int r = UIActions::caldata_recall(id);
 	if (r == 0) cal_range_from(&current_props);
 	return r;

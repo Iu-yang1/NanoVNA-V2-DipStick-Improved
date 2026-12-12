@@ -1581,6 +1581,9 @@ cal_interpolate(void)
   if (src == NULL)
     return;
 #ifdef DT_V2
+  if(src->_sweep_points<2||src->_sweep_points>SWEEP_POINTS_MAX){cal_status&=~CALSTAT_APPLY;return;}
+#endif
+#ifdef DT_V2
   // No old slot may reintroduce standards into a new/disabled calibration.
   if (!(dst->_cal_status & CALSTAT_APPLY)) return;
 #endif
@@ -1597,6 +1600,9 @@ cal_interpolate(void)
     memcpy(current_props._cal_data, src->_cal_data, sizeof(src->_cal_data));
     #ifndef DT_V2
     cal_status |= (src->_cal_status)&~CALSTAT_APPLY;
+    #endif
+    #ifdef DT_V2
+    cal_status &= ~CALSTAT_INTERPOLATED;
     #endif
     redraw_request |= REDRAW_CAL_STATUS;
     return;
@@ -2223,6 +2229,9 @@ namespace UIActions {
 		#endif
 	}
 	void cal_done(void) {
+#ifdef DT_V2
+		if((current_props._cal_status&(CALSTAT_OPEN|CALSTAT_SHORT|CALSTAT_LOAD|CALSTAT_THRU))!=(CALSTAT_OPEN|CALSTAT_SHORT|CALSTAT_LOAD|CALSTAT_THRU))return;
+#endif
 		current_props._cal_status |= CALSTAT_APPLY;
 #ifdef DT_V2
 		// Every external standard used a complete internal ECAL sweep. Do not

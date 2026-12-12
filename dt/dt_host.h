@@ -289,6 +289,7 @@ float dt_cable_loss_at(freq_t f);
 int   dt_coaxtest_open(dt_cable_t *c);
 float dt_coaxtest_z0(dt_cable_t *c);
 int   dt_cal_slot_for(freq_t lo, freq_t hi);
+void dt_cal_prefer(int slot);
 void  dt_point(int i, float *gr, float *gi, float *r, float *x);
 void  dt_at_freq(freq_t f, float *swr, float *r, float *x);
 float dt_swr_at_freq(freq_t f);
