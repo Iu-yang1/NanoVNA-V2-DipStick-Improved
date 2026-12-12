@@ -1,0 +1,89 @@
+name: Publish SAA-2N bilingual firmware
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-bilingual.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: saa2n-bilingual-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      SOURCE_SHA: 3072e94082795b8ea032242995cdad135f598db0
+      BASELINE_SHA: 64d7b0f4153fb37e51ccecd910815650ab349983
+      TAG: V2-0.6-bilingual.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          submodules: recursive
+          fetch-depth: 0
+      - name: Verify source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git merge-base --is-ancestor "$SOURCE_SHA" origin/main
+      - name: Install toolchain and font generator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-dev python3-pil fonts-noto-cjk python3-unicorn
+      - name: Verify lossless localization
+        run: |
+          mkdir -p /tmp/dt-reference/tools /tmp/dt-reference/dt
+          git show "$BASELINE_SHA:tools/gen_zh_font.py" > /tmp/dt-reference/tools/gen_zh_font.py
+          git show "$BASELINE_SHA:dt/zh_CN.txt" > /tmp/dt-reference/dt/zh_CN.txt
+          python3 /tmp/dt-reference/tools/gen_zh_font.py --output /tmp/dt-reference/dt/dt_i18n_reference.h
+          python3 tools/gen_zh_font.py --keys-output /tmp/dt-reference/dt/dt_i18n_test_keys.h
+          cc -std=c11 -O2 -Wall -Wextra -DDT_I18N_BASELINE -I dt -I /tmp/dt-reference/dt tests/test_i18n.c dt/dt_i18n.c dt/dt_gfx.c dt/dt_fonts.c -o /tmp/test_i18n
+          /tmp/test_i18n
+      - name: Build and enforce firmware size
+        run: |
+          ./build-saa2n.sh
+          test "$(stat -c %s binary.bin)" -le 174000
+      - name: Verify language selection in ARM emulator
+        run: |
+          python3 tools/emu/emu_dt.py binary.bin binary.elf screenshots 'ASSERT_LANG:0,SHOT:main-en,P:120:256,SHOT:settings-en,P:120:307,ASSERT_LANG:1,ASSERT_SAVED:1,SHOT:settings-zh,RESTART,ASSERT_LANG:1,SHOT:main-zh,P:120:256,P:120:307,ASSERT_LANG:0,ASSERT_SAVED:0,SHOT:settings-en-restored,RESTART,ASSERT_LANG:0'
+      - name: Prepare release assets
+        run: |
+          mkdir -p release
+          cp binary.bin "release/saa2n-dipstick-${TAG}.bin"
+          cp build.log "release/build.log"
+          (cd release && sha256sum *.bin > SHA256SUMS.txt)
+          cat > release-notes.md <<EOF
+          # SAA-2N bilingual firmware
+          
+          基于上游 NanoVNA-V2-DipStick V2-0.6 / DT-1.14，适用于 SAA-2N（HW 2_2，4 英寸 ST7796）。
+          
+          - English / 简体中文运行时切换与设置持久化。
+          - 326 条翻译、415 个原生中文字形；修复小字号缺笔画和模糊。
+          - 中文行字典、重复行编码、字符串共享及字形度量无损压缩。
+          - 固件实际大小：$(stat -c %s binary.bin) B；验收上限 174000 B。
+          - 415 个字形和 326 条翻译与已验收基线逐项等价，ARM UI 模拟通过。
+          - 用户已确认压缩版实机使用效果满意。未改变 RF 测量算法、校准分区和 bootloader。
+          
+          下载 .bin 文件，沿用现有 SAA-2N 刷写流程。其他硬件版本不适用。SHA256SUMS.txt 用于完整性校验。
+          
+          Source: $SOURCE_SHA
+          PRs: #1 and #2
+          
+          Based on upstream ukbodypilot/NanoVNA-V2-DipStick and HamRadioDude/NanoVNA-DipStick; GPL v3 or later. Noto Sans CJK SC: SIL OFL 1.1; see dt/FONTS-LICENSE.md.
+          EOF
+      - name: Upload verified firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: saa2n-bilingual-release
+          path: release/
+          if-no-files-found: error
+      - name: Publish immutable version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace its assets."
+            exit 1
+          fi
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "SAA-2N V2-0.6 Bilingual 1" --notes-file release-notes.md
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,url,isDraft,isPrerelease,assets
