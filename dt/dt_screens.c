@@ -677,7 +677,7 @@ static void build_cal_step(const dt_model_t *m) {
       dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->muted, DT_RIGHT, "50 " OHM);
   }
   y += 18;
-  if(m->cal_warn>=5){wrap(18,y,DT_W-36,&dt_font_body,T->warn,m->cal_warn==5?"Calibration timed out. Measure again.":"THRU signal missing. Check both ports.",18);}
+  if(m->cal_warn>=5){wrap(18,y,DT_W-36,&dt_font_body,T->warn,m->cal_warn==5?"Calibration timed out. Measure again.":m->cal_warn==6?"THRU signal missing. Check both ports.":"Invalid calibration data. Measure again.",18);}
   else if (m->cal_warn) {
     int bh = 86;
     dt_frame(14, y, DT_W - 28, bh, 2, T->warn);

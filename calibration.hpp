@@ -1,5 +1,6 @@
 #pragma once
 #include "common.hpp"
+#include "rf_observation.hpp"
 
 // given the measured raw values for short, open, and load, compute the 3 calibration coefficients
 inline array<complexf, 3> SOL_compute_coefficients(complexf sc, complexf oc, complexf load) {
@@ -61,6 +62,7 @@ inline complexf SOL_compute_thru_gain(complexf sc, complexf oc, complexf load, c
 // the measured calibration standard itself to 1 + j0.
 inline void SOLT_correct(const properties_t &p, int i, complexf &refl, complexf &thru) {
 	const auto sc=p._cal_data[CAL_SHORT][i], oc=p._cal_data[CAL_OPEN][i], load=p._cal_data[CAL_LOAD][i];
+	if(!rfNonzero(sc-oc)||!rfNonzero(oc-load)||!rfNonzero(sc-load)){refl=complexf(NAN,NAN);thru=refl;return;}
 	const auto slope=(p._cal_data[CAL_ISOLN_SHORT][i]-p._cal_data[CAL_ISOLN_OPEN][i])/(sc-oc);
 	const auto intercept=p._cal_data[CAL_ISOLN_OPEN][i]-slope*oc;
 	const auto newRefl=SOL_compute_reflection(sc,oc,load,refl);
@@ -68,6 +70,7 @@ inline void SOLT_correct(const properties_t &p, int i, complexf &refl, complexf 
 	if(p._cal_status&CALSTAT_THRU){
 		const auto rawRef=p._cal_data[CAL_THRU_REFL][i];
 		const auto ref=p._cal_data[CAL_THRU][i]-(intercept+slope*rawRef);
+		if(!rfNonzero(ref)){thru=complexf(NAN,NAN);refl=newRefl;return;}
 		thru/=ref;
 		if(p._cal_status&CALSTAT_ENHANCED_RESPONSE){
 			const auto es=(sc+oc-2.f*load)/(oc-sc);

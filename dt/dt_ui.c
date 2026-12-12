@@ -757,7 +757,7 @@ static void dt_build_model(void) {
     M.cal_total=U.cal_total; M.cal_step = U.cal_step; M.cal_done_mask = U.cal_done; M.cal_warn = U.cal_warn; M.cal_busy = U.cal_busy;
     M.key_wide_last = 1;
     if (U.cal_busy)      dt_set_keys("BACK", "MEASURING", NULL, NULL);
-    else if (U.cal_warn == 5 || U.cal_warn == 6) dt_set_keys("BACK","MEASURE AGAIN",NULL,NULL);
+    else if (U.cal_warn >= 5) dt_set_keys("BACK","MEASURE AGAIN",NULL,NULL);
     else if (U.cal_warn == 4) dt_set_keys("BACK", "IGNORE", "REDO OPEN", NULL);
     else if (U.cal_warn) dt_set_keys("BACK", "IGNORE", "MEASURE AGAIN", NULL);
     else                 dt_set_keys("BACK", "MEASURE", NULL, NULL);
@@ -1224,6 +1224,16 @@ static void dt_cal_begin(uint8_t range) {
 // a LOAD that reads the same as the OPEN step did means one of the two was the wrong part.
 static uint8_t dt_cal_check(uint8_t step) {
   int n = sweep_points, votes_load = 0, votes_open = 0, votes_short = 0, votes_open_load = 0, judged = 0;
+  for(int i=0;i<n;i++){
+    const float *v=cal_data[dt_cal_type[step]][i];
+    if(!tx_finite(v[0])||!tx_finite(v[1]))return 7;
+    if(step==2){const float *o=cal_data[CAL_OPEN][i],*s=cal_data[CAL_SHORT][i];
+      float a=(o[0]-s[0])*(o[0]-s[0])+(o[1]-s[1])*(o[1]-s[1]);
+      float b=(o[0]-v[0])*(o[0]-v[0])+(o[1]-v[1])*(o[1]-v[1]);
+      float c=(s[0]-v[0])*(s[0]-v[0])+(s[1]-v[1])*(s[1]-v[1]);
+      if(a<=1e-20f||b<=1e-20f||c<=1e-20f)return 7;
+    }
+  }
   if (step == 0) return 0;
   if(step==3){for(int i=0;i<n;i++)if(!tx_thru_usable(cal_data[CAL_OPEN][i],cal_data[CAL_SHORT][i],cal_data[CAL_ISOLN_OPEN][i],cal_data[CAL_ISOLN_SHORT][i],cal_data[CAL_THRU_REFL][i],cal_data[CAL_THRU][i]))return 6;return 0;}
   for (int i = 0; i < n; i++) {

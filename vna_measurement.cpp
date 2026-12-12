@@ -37,6 +37,10 @@ void VNAMeasurement::setMeasurementPhase(VNAMeasurementPhases ph) {
 	currDP_re = 0;
 	currDP_im = 0;
 	gainChangeOccurred = false;
+#ifdef DT_V2
+	phaseClipped=false;
+	sampleProcessor.discardBlock=true;
+#endif
 #ifdef BOARD_DISABLE_ECAL
 	// Disabled ecal, use only nPeriods
 	nMeasureCount = nPeriods * nPeriodsMultiplier;
@@ -60,6 +64,9 @@ void VNAMeasurement::sweepAdvance() {
 
 	currFreq = sweepStartHz + sweepStepHz*sweepCurrPoint;
 	frequencyChanged(currFreq);
+#ifdef DT_V2
+	sampleProcessor.discardBlock=true;
+#endif
 
 	periodCounterSynth = nWaitSynth;
 	periodCounterSwitch = 0;
@@ -81,6 +88,9 @@ void VNAMeasurement::sampleProcessor_emitValue(int32_t valRe, int32_t valIm, boo
 		freqHz_t stop = start + sweepStepHz*sweepPoints;
 		sweepSetupChanged(start, stop);
 		dpCounterSynth = 0;
+#ifdef DT_V2
+		sampleFlags=0;clipFlag=false;
+#endif
 		setMeasurementPhase(VNAMeasurementPhases::REFERENCE);
 		ecalCounterOffset = 0;
 		sweepAdvance();
@@ -97,6 +107,21 @@ void VNAMeasurement::sampleProcessor_emitValue(int32_t valRe, int32_t valIm, boo
 		currDP_re+= valRe;
 		currDP_im+= valIm;
 
+		#ifdef DT_V2
+		if(clipped) {
+			if(!fixedGainCalibration && activeGain>gainMin) {
+				--activeGain;
+				if(measurementPhase==VNAMeasurementPhases::THRU)currThruGain=activeGain;
+				gainChanged(activeGain);
+				++gainRetries;
+				periodCounterSwitch=0;currDP_re=currDP_im=0;
+				phaseClipped=false;gainChangeOccurred=true;
+				sampleProcessor.clipFlag=false;sampleProcessor.discardBlock=true;
+				return;
+			}
+			phaseClipped=true;
+		}
+		#else
 		if(measurementPhase == VNAMeasurementPhases::THRU) {
 			if(clipped) {
 				// ADC clip occurred during a measurement period
@@ -115,6 +140,7 @@ void VNAMeasurement::sampleProcessor_emitValue(int32_t valRe, int32_t valIm, boo
 		}
 		else // not show clippederror on thru measure
 			clipFlag |= clipped;
+		#endif
 	} else {
 		sampleProcessor.clipFlag = false;
 	}
@@ -133,19 +159,32 @@ void VNAMeasurement::sampleProcessor_emitValue(int32_t valRe, int32_t valIm, boo
 	switch(measurementPhase) {
 		case VNAMeasurementPhases::REFERENCE:
 			currFwd = currDP;
+#ifdef DT_V2
+			referenceGain=activeGain;if(phaseClipped)sampleFlags|=REF_CLIP;
+#endif
 			setMeasurementPhase(VNAMeasurementPhases::REFL);
 			break;
 		case VNAMeasurementPhases::REFL:
 			currRefl = currDP;
+#ifdef DT_V2
+			reflectionGain=activeGain;if(phaseClipped)sampleFlags|=REFL_CLIP;
+#endif
 			setMeasurementPhase(VNAMeasurementPhases::THRU);
 			break;
 		case VNAMeasurementPhases::THRU:
-			if(currThruGain < gainMax && !gainChangeOccurred) {
+			if(currThruGain < gainMax && !gainChangeOccurred
+#ifdef DT_V2
+				&& !fixedGainCalibration && !phaseClipped
+#endif
+			) {
 				float mag = abs(currDP);
 				if(mag < (adcFullScale * 0.15f)) {
 					// signal level too low; increase gain and retry
 					currThruGain++;
 					gainChanged(currThruGain);
+#ifdef DT_V2
+					activeGain=currThruGain;++gainRetries;sampleProcessor.discardBlock=true;
+#endif
 					gainChangeOccurred = true;
 					periodCounterSwitch = 0;
 					currDP_re = 0;
@@ -154,6 +193,9 @@ void VNAMeasurement::sampleProcessor_emitValue(int32_t valRe, int32_t valIm, boo
 				}
 			}
 			currThru = currDP;
+#ifdef DT_V2
+			thruGain=activeGain;if(phaseClipped)sampleFlags|=THRU_CLIP;
+#endif
 			switch(measurement_mode) {
 				case MEASURE_MODE_FULL:
 #ifdef BOARD_DISABLE_ECAL
@@ -196,6 +238,9 @@ void VNAMeasurement::sampleProcessor_emitValue(int32_t valRe, int32_t valIm, boo
 
 		case VNAMeasurementPhases::ECALLOAD:
 			ecal[0] = currDP;
+#ifdef DT_V2
+			ecalGain=activeGain;if(phaseClipped)sampleFlags|=ECAL_CLIP;
+#endif
 #ifdef ECAL_PARTIAL
 			/* Go back to the start: REFERENCE */
 			setMeasurementPhase(VNAMeasurementPhases::REFERENCE);
@@ -216,10 +261,16 @@ void VNAMeasurement::sampleProcessor_emitValue(int32_t valRe, int32_t valIm, boo
 void VNAMeasurement::doEmitValue(bool ecal) {
 	// emit new data point
 	VNAObservationSet value = {currRefl, currFwd, currThru};
+#ifdef DT_V2
+	clipFlag=sampleFlags!=0;
+#endif
 	emitDataPoint(sweepCurrPoint, currFreq, value, ecal ? this->ecal : nullptr);
 
 	clipFlag = false;
-
+#ifdef DT_V2
+	// CW mode retains the previous reference, including its validity.
+	sampleFlags=measurement_mode==MEASURE_MODE_REFL_THRU?(sampleFlags&REF_CLIP):0;
+#endif
 	dpCounterSynth++;
 	if(dpCounterSynth >= sweepDataPointsPerFreq && sweepPoints > 1) {
 		dpCounterSynth = 0;

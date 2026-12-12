@@ -17,6 +17,9 @@ public:
 	const int16_t* correlationTable = nullptr;
 
 	bool clipFlag = false;
+#ifdef DT_V2
+	bool discardBlock = false;
+#endif
 
 	// void emitValue(int32_t valRe, int32_t valIm)
 	emitValue_t emitValue;
@@ -29,7 +32,7 @@ public:
 		clipFlag = false;
 	}
 	void setCorrelationTable(const int16_t* table, int length) {
-		accumPhase = 0;
+		init();
 		correlationTable = table;
 		accumPeriod = length;
 	}
@@ -59,6 +62,9 @@ public:
 					accumRe[streamNum] = accumIm[streamNum] = 0;
 				accumPhase = 0;
 				ret = true;
+#ifdef DT_V2
+				if(discardBlock) break; // remaining DMA samples predate the RF switch
+#endif
 			}
 		}
 		return ret;

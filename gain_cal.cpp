@@ -1,4 +1,5 @@
 #include "vna_measurement.hpp"
+#include "rf_observation.hpp"
 #include "ui.hpp"
 #include "fifo.hpp"
 #include "main.hpp"
@@ -14,6 +15,7 @@ using namespace mculib;
 using namespace board;
 
 
+#ifndef DT_V2
 template<int fifoSize>
 static void discardPoints(FIFO<complexf, fifoSize>& dpFIFO, int n) {
 	dpFIFO.clear();
@@ -73,3 +75,82 @@ void performGainCal(VNAMeasurement& vnaMeasurement, float* gainTable, int maxGai
 	vnaMeasurement.emitDataPoint = old_emitDataPoint;
 	vnaMeasurement.phaseChanged = old_phaseChanged;
 }
+
+#else
+// Each pair uses the same RF path and adjacent gain settings. Taking the
+// complex ratio within one observation avoids coherent averaging of an
+// unrelated free-running IF phase. Only valid, unclipped pairs contribute.
+extern volatile uint32_t systemTimeCounter;
+int performGainCal(VNAMeasurement& m, complexf* table, int maxGain) {
+	auto oldEmit=m.emitDataPoint;
+	auto oldPhase=m.phaseChanged;
+	auto oldMode=m.measurement_mode;
+	auto oldPower=current_props._adf4350_txPower;
+	auto oldWait=m.nWaitSwitch;
+	auto oldPeriods=m.nPeriods;
+	auto oldMultiplier=m.nPeriodsMultiplier;
+	auto oldInterval=m.ecalIntervalPoints;
+	auto oldMin=m.gainMin;
+	auto oldMax=m.gainMax;
+	volatile int target=1;
+	volatile bool weak=false;
+	volatile unsigned count=0;
+	complexf sum(0,0);
+	nvic_disable_irq(NVIC_TIM1_UP_IRQ);
+	current_props._adf4350_txPower=0;
+	m.fixedGainCalibration=true;
+	m.measurement_mode=MEASURE_MODE_REFL_THRU_REFRENCE;
+	m.nPeriods=30;m.nPeriodsMultiplier=1;m.nWaitSwitch=oldWait;
+	m.phaseChanged=[&](VNAMeasurementPhases ph){
+		rfsw(RFSW_REFL,RFSW_REFL_ON);
+		rfsw(RFSW_RECV,RFSW_RECV_REFL);
+		rfsw(RFSW_ECAL,weak?RFSW_ECAL_LOAD:RFSW_ECAL_OPEN);
+		m.activeGain=target-(ph==VNAMeasurementPhases::REFERENCE);
+		rfsw(RFSW_BBGAIN,RFSW_BBGAIN_GAIN(m.activeGain));
+	};
+	m.emitDataPoint=[&](int,freqHz_t,const VNAObservation& v,const complexf*){
+		if(count>=40||m.referenceGain!=target-1||m.reflectionGain!=target)return;
+		if(m.sampleFlags&(VNAMeasurement::REF_CLIP|VNAMeasurement::REFL_CLIP))return;
+		if(!rfNonzero(v[0])||!rfNonzero(v[1]))return;
+		auto ratio=v[1]/v[0];
+		if(!rfNonzero(ratio))return;
+		sum+=ratio;
+		++count;
+	};
+	table[0]=1.f;
+	for(int i=1;i<=maxGain;i++)table[i]=1.f;
+	m.setSweep(DEFAULT_FREQ,0,1,1);
+	nvic_enable_irq(NVIC_TIM1_UP_IRQ);
+	int valid=0;
+	for(int g=1;g<=maxGain;g++){
+		bool ok=false;
+		for(int path=0;path<2&&!ok;path++){
+			nvic_disable_irq(NVIC_TIM1_UP_IRQ);
+			target=g;weak=path!=0;count=0;sum=0.f;
+			m.resetSweep();
+			nvic_enable_irq(NVIC_TIM1_UP_IRQ);
+			uint32_t start=systemTimeCounter;
+			while(count<40 && uint32_t(systemTimeCounter-start)<1500000u) {}
+			nvic_disable_irq(NVIC_TIM1_UP_IRQ);
+			if(count==40 && rfNonzero(sum)){
+				auto ratio=sum/40.f;
+				// Adjacent paths must have increasing analog gain. Do not
+				// install a clipped, absent or non-monotonic calibration.
+				if(norm(ratio)<1.f){table[g]=table[g-1]*ratio;ok=rfNonzero(table[g]);}
+			}
+			nvic_enable_irq(NVIC_TIM1_UP_IRQ);
+		}
+		if(!ok)break;
+		valid=g;
+	}
+	nvic_disable_irq(NVIC_TIM1_UP_IRQ);
+	m.emitDataPoint=oldEmit;m.phaseChanged=oldPhase;
+	m.fixedGainCalibration=false;m.measurement_mode=oldMode;
+	m.nWaitSwitch=oldWait;m.nPeriods=oldPeriods;m.nPeriodsMultiplier=oldMultiplier;
+	m.ecalIntervalPoints=oldInterval;m.gainMin=oldMin;m.gainMax=valid<oldMax?valid:oldMax;
+	current_props._adf4350_txPower=oldPower;
+	m.resetSweep();
+	nvic_enable_irq(NVIC_TIM1_UP_IRQ);
+	return valid;
+}
+#endif
