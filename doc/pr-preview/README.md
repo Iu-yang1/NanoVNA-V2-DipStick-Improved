@@ -1,6 +1,6 @@
 # Upstream PR screenshot preview
 
-Actual 320 × 480 framebuffer output from tools/emu/emu_dt.py running the ARM firmware of V2-0.6-bilingual.1 (3072e94082795b8ea032242995cdad135f598db0).
+Actual 320 × 480 framebuffer output from tools/emu/emu_dt.py running the ARM firmware of V2-0.6-bilingual.2 (922e81f87fb8317a43e1032a3ad21558392920d8).
 Hardware-facing LCD, flash and RF operations are emulated. No live RF measurement or device photograph is represented.
 
 | English main menu | Simplified Chinese main menu |
@@ -15,6 +15,10 @@ Hardware-facing LCD, flash and RF operations are emulated. No live RF measuremen
 | --- | --- |
 | ![Antenna Check](antenna-check-zh.png) | ![Tune Mode](tune-zh.png) |
 
-| Calibration | Advanced |
+| Calibration (current band selected) | Advanced |
 | --- | --- |
 | ![Calibration](calibration-zh.png) | ![Advanced](advanced-zh.png) |
+
+### HF calibration step
+
+![HF calibration step](calibration-step-zh.png)
