@@ -92,30 +92,29 @@ int performGainCal(VNAMeasurement& m, complexf* table, int maxGain) {
 	auto oldInterval=m.ecalIntervalPoints;
 	auto oldMin=m.gainMin;
 	auto oldMax=m.gainMax;
-	volatile int target=1;
-	volatile bool weak=false;
-	volatile unsigned count=0;
-	complexf sum(0,0);
+	struct Context {VNAMeasurement* m;volatile int target;volatile bool weak;volatile unsigned count;complexf sum;} ctx{&m,1,false,0,{0,0}};
 	nvic_disable_irq(NVIC_TIM1_UP_IRQ);
 	current_props._adf4350_txPower=0;
 	m.fixedGainCalibration=true;
 	m.measurement_mode=MEASURE_MODE_REFL_THRU_REFRENCE;
 	m.nPeriods=30;m.nPeriodsMultiplier=1;m.nWaitSwitch=oldWait;
-	m.phaseChanged=[&](VNAMeasurementPhases ph){
+	m.phaseChanged=[&ctx](VNAMeasurementPhases ph){
+		auto &m=*ctx.m;
 		rfsw(RFSW_REFL,RFSW_REFL_ON);
 		rfsw(RFSW_RECV,RFSW_RECV_REFL);
-		rfsw(RFSW_ECAL,weak?RFSW_ECAL_LOAD:RFSW_ECAL_OPEN);
-		m.activeGain=target-(ph==VNAMeasurementPhases::REFERENCE);
+		rfsw(RFSW_ECAL,ctx.weak?RFSW_ECAL_LOAD:RFSW_ECAL_OPEN);
+		m.activeGain=ctx.target-(ph==VNAMeasurementPhases::REFERENCE);
 		rfsw(RFSW_BBGAIN,RFSW_BBGAIN_GAIN(m.activeGain));
 	};
-	m.emitDataPoint=[&](int,freqHz_t,const VNAObservation& v,const complexf*){
-		if(count>=40||m.referenceGain!=target-1||m.reflectionGain!=target)return;
+	m.emitDataPoint=[&ctx](int,freqHz_t,const VNAObservation& v,const complexf*){
+		auto &m=*ctx.m;
+		if(ctx.count>=40||m.referenceGain!=ctx.target-1||m.reflectionGain!=ctx.target)return;
 		if(m.sampleFlags&(VNAMeasurement::REF_CLIP|VNAMeasurement::REFL_CLIP))return;
 		if(!rfNonzero(v[0])||!rfNonzero(v[1]))return;
 		auto ratio=v[1]/v[0];
 		if(!rfNonzero(ratio))return;
-		sum+=ratio;
-		++count;
+		ctx.sum+=ratio;
+		++ctx.count;
 	};
 	table[0]=1.f;
 	for(int i=1;i<=maxGain;i++)table[i]=1.f;
@@ -126,14 +125,14 @@ int performGainCal(VNAMeasurement& m, complexf* table, int maxGain) {
 		bool ok=false;
 		for(int path=0;path<2&&!ok;path++){
 			nvic_disable_irq(NVIC_TIM1_UP_IRQ);
-			target=g;weak=path!=0;count=0;sum=0.f;
+			ctx.target=g;ctx.weak=path!=0;ctx.count=0;ctx.sum=0.f;
 			m.resetSweep();
 			nvic_enable_irq(NVIC_TIM1_UP_IRQ);
 			uint32_t start=systemTimeCounter;
-			while(count<40 && uint32_t(systemTimeCounter-start)<1500000u) {}
+			while(ctx.count<40 && uint32_t(systemTimeCounter-start)<1500000u) {}
 			nvic_disable_irq(NVIC_TIM1_UP_IRQ);
-			if(count==40 && rfNonzero(sum)){
-				auto ratio=sum/40.f;
+			if(ctx.count==40 && rfNonzero(ctx.sum)){
+				auto ratio=ctx.sum/40.f;
 				// Adjacent paths must have increasing analog gain. Do not
 				// install a clipped, absent or non-monotonic calibration.
 				if(norm(ratio)<1.f){table[g]=table[g-1]*ratio;ok=rfNonzero(table[g]);}

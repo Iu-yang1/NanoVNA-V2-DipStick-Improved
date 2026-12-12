@@ -1301,7 +1301,7 @@ static void dt_cal_measure(void) {
   U.cal_busy = 1; U.cal_warn = 0;
   dt_render();                                     // show "measuring" first
   last_button = 0;
-  bool ok=cal_collect(dt_cal_type[U.cal_step]);
+  bool ok=cal_collect(dt_cal_type[U.cal_step],U.cal_total==4);
   U.cal_busy = 0;
   U.cal_warn = ok?dt_cal_check(U.cal_step):5;
   if (!U.cal_warn) dt_cal_advance();

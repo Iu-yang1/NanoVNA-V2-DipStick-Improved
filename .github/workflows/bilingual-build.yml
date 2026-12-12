@@ -30,6 +30,8 @@ jobs:
           /tmp/test_solt
           c++ -std=c++17 -O2 -ffast-math -Wall -Wextra tests/test_rf_observation.cpp -o /tmp/test_rf_observation
           /tmp/test_rf_observation
+          c++ -std=c++17 -DDT_V2 -Itests/rf_stubs -O2 tests/test_vna_state.cpp vna_measurement.cpp -o /tmp/test_vna_state
+          /tmp/test_vna_state
       - name: Build SAA-2N firmware
         run: |
           ./build-saa2n.sh

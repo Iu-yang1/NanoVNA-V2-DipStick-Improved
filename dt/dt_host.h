@@ -132,7 +132,7 @@ int  load_properties(int id);                 // recall slot id (V2 caldata_reca
 int  caldata_save(int id);
 bool caldata_verify(int id);
 int  config_save(void);
-bool cal_collect(int type);                   // blocking: returns when the part is measured
+bool cal_collect(int type,bool transmission);                   // blocking: returns when the part is measured
 void cal_done(void);
 void dt_tx_average(int n);
 void dt_tx_delay(int32_t ps);

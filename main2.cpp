@@ -92,7 +92,10 @@ static volatile bool lcdInhibit = false;
 complexf gainTable[RFSW_BBGAIN_MAX+1];
 static int gainCalMax=RFSW_BBGAIN_MAX;
 static uint32_t rfClipCount[4];
-static RfOrderedSweep calSweep;
+static RfOrderedSweep calSweep,ecalSweep;
+static bool dt_collect_requires_thru;
+static unsigned rfAvgCount;
+static bool rfAvgEcalOK;
 #else
 float gainTable[RFSW_BBGAIN_MAX+1];
 #endif
@@ -485,7 +488,7 @@ void adc_read(volatile uint16_t*& data, int& len, int modulus=1, bool resync=fal
 	cIndex &= (bufWords-1);
 	cIndex = (cIndex / modulus) * modulus;
 	lastIndex = (lastIndex / modulus) * modulus;
-	if(resync)lastIndex=cIndex;
+	if(resync){len=(cIndex-lastIndex)&(bufWords-1);lastIndex=cIndex;return;}
 
 	data = ((volatile uint16_t*) dmaADC.buffer) + lastIndex;
 	if(cIndex >= lastIndex) {
@@ -959,6 +962,9 @@ static void cmdRegisterWrite(int address) {
 	}
 	if(address == 0x00 || address == 0x10 || address == 0x20) {
 		ecalState = ECAL_STATE_MEASURING;
+#ifdef DT_V2
+		ecalSweep.reset();vnaMeasurement.measurement_mode=MEASURE_MODE_FULL;
+#endif
 		vnaMeasurement.ecalIntervalPoints = 1;
 	}
 	if(address == 0x30) {
@@ -1092,12 +1098,15 @@ static void measurementEmitDataPoint(int freqIndex, freqHz_t freqHz, VNAObservat
 	bool collectAllowed = true;
 #if defined(DT_V2) && BOARD_REVISION < 4
 	const unsigned flags=vnaMeasurement.sampleFlags;
+	const unsigned avg=usbDataMode?1:vnaMeasurement.sweepDataPointsPerFreq;
+	const unsigned ordinal=usbDataMode?0:vnaMeasurement.dpCounterSynth;
+	if(ordinal==0){rfAvgCount=0;rfAvgEcalOK=true;}
 	for(int i=0;i<4;i++)if(flags&(1u<<i))++rfClipCount[i];
 	const auto rg=vnaMeasurement.referenceGain;
 	const bool refOK=!(flags&VNAMeasurement::REF_CLIP)&&rfNonzero(v[1]);
 	const bool reflOK=refOK&&!(flags&VNAMeasurement::REFL_CLIP)&&rfFinite(v[0]);
 	const bool thruOK=refOK&&!(flags&VNAMeasurement::THRU_CLIP)&&rfFinite(v[2]);
-	if(!reflOK){if(collectMeasurementType>=0)calSweep.reset();return;}
+	if(!reflOK){rfAvgEcalOK=false;if(collectMeasurementType>=0)calSweep.reset();return;}
 	v[0]=rfNormalize(v[0],v[1],gainTable,vnaMeasurement.reflectionGain,rg);
 	v[2]=thruOK?rfNormalize(v[2],v[1],gainTable,vnaMeasurement.thruGain,rg):complexf(NAN,NAN);
 	v[0]=applyFixedCorrections(v[0],freqHz);
@@ -1114,24 +1123,27 @@ static void measurementEmitDataPoint(int freqIndex, freqHz_t freqHz, VNAObservat
 		else measuredEcal[0][freqIndex]=0.8f*measuredEcal[0][freqIndex]+0.2f*e;
 	}
 	collectAllowed=ecalOK&&!ignore;
-	if(ecalState!=ECAL_STATE_DONE && collectMeasurementType<0){
-		if(!collectAllowed)return;
-		if(freqIndex==vnaMeasurement.sweepPoints-1 && vnaMeasurement.dpCounterSynth+1>=vnaMeasurement.sweepDataPointsPerFreq){
-			ecalState=ECAL_STATE_DONE;vnaMeasurement.ecalIntervalPoints=MEASUREMENT_ECAL_INTERVAL;
-			vnaMeasurement.measurement_mode=(enum MeasurementMode)current_props._measurement_mode;
-		}
-	}
+	rfAvgEcalOK &= collectAllowed;
+	if(collectMeasurementType>=0 && !collectAllowed){calSweep.reset();return;}
 	v[0]=ecalApplyReflection(v[0],freqIndex);
 #endif
 	v[1]=1.f;
-	const unsigned avg=usbDataMode?1:vnaMeasurement.sweepDataPointsPerFreq;
-	if(avg>1){
-		if(vnaMeasurement.dpCounterSynth==0)currDP=v;
-		else {currDP[0]+=v[0];currDP[2]+=v[2];currDP[1]+=1.f;}
-		if(vnaMeasurement.dpCounterSynth+1!=avg)return;
-		if(currDP[1].real()!=avg){if(collectMeasurementType>=0)calSweep.reset();return;}
-		v=currDP;
+	if(rfAvgCount++==0)currDP=v;
+	else {currDP[0]+=v[0];currDP[2]+=v[2];currDP[1]+=1.f;}
+	if(ordinal+1!=avg)return;
+	collectAllowed=rfAvgEcalOK;
+	if(rfAvgCount!=avg){if(collectMeasurementType>=0)calSweep.reset();return;}
+	v=currDP;
+#ifndef BOARD_DISABLE_ECAL
+	if(ecalState!=ECAL_STATE_DONE && collectMeasurementType<0){
+		if(ecalSweep.accept(freqIndex,vnaMeasurement.sweepPoints,collectAllowed)&&ecalSweep.next==vnaMeasurement.sweepPoints){
+			ecalState=ECAL_STATE_DONE;vnaMeasurement.ecalIntervalPoints=MEASUREMENT_ECAL_INTERVAL;
+			vnaMeasurement.measurement_mode=(enum MeasurementMode)current_props._measurement_mode;
+			ecalSweep.reset();
+		}
+		return;
 	}
+#endif
 #else
 #if BOARD_REVISION < 4 && !defined(BOARD_DISABLE_ECAL)
 	// ECAL is from the last observation, not the sum of N observations.
@@ -1229,7 +1241,7 @@ static void measurementEmitDataPoint(int freqIndex, freqHz_t freqHz, VNAObservat
 		#ifdef DT_V2
 		auto refl=v[0]/v[1];
 		const auto thru=v[2]/v[1];
-		bool valid=rfFinite(refl)&&(collectMeasurementType==CAL_LOAD||rfFinite(thru));
+		bool valid=rfFinite(refl)&&(!dt_collect_requires_thru||collectMeasurementType==CAL_LOAD||rfFinite(thru));
 		if(!calSweep.accept(freqIndex,vnaMeasurement.sweepPoints,valid))return;
 		#else
 		auto refl = ecalApplyReflection(v[0]/v[1], freqIndex);
@@ -1311,6 +1323,9 @@ static void setVNASweepToUI() {
 	// Default to full, after ecalState is done we goto the configured mode
 #if BOARD_REVISION < 4
 	ecalState = ECAL_STATE_MEASURING;
+#ifdef DT_V2
+	ecalSweep.reset();usbTxQueueRPos=usbTxQueueWPos;dt_tx_reset_stage();
+#endif
 	vnaMeasurement.measurement_mode = MEASURE_MODE_FULL;
 	vnaMeasurement.ecalIntervalPoints = 1;
 	vnaMeasurement.nPeriods = MEASUREMENT_NPERIODS_CALIBRATING;
@@ -1392,8 +1407,7 @@ void adc_process() {
 #ifdef DT_V2
 			if(vnaMeasurement.sampleProcessor.discardBlock){
 				adc_read(buf,len,1,true);
-				vnaMeasurement.sampleProcessor.init();
-				vnaMeasurement.sampleProcessor.discardBlock=false;
+				vnaMeasurement.sampleProcessor.resync(len+vnaMeasurement.sampleProcessor.discardedTail);
 			}
 #endif
 		}
@@ -1687,7 +1701,8 @@ static void dt_run_one_event() {
 	}
 }
 // Measure one calibration part, returning when it is stored (or after 30 s)
-bool dt_host_collect_blocking(int type) {
+bool dt_host_collect_blocking(int type,bool transmission) {
+	dt_collect_requires_thru=transmission;
 	collectMeasurementState = 0;
 	dt_collect_done = false;
 	UIActions::cal_collect(type);
@@ -2413,6 +2428,9 @@ namespace UIActions {
 	int caldata_save(int id) {
 		ecalIgnoreValues = 1000000;
 		int ret = flash_caldata_save(id);
+#ifdef DT_V2
+		vnaMeasurement.resetSweep();usbTxQueueRPos=usbTxQueueWPos;dt_tx_reset_stage();
+#endif
 		ecalIgnoreValues = 20;
 		return ret;
 	}
@@ -2421,6 +2439,7 @@ namespace UIActions {
 #if BOARD_REVISION < 4
 		#ifdef DT_V2
 		gainCalMax=performGainCal(vnaMeasurement,gainTable,RFSW_BBGAIN_MAX);
+		nvic_disable_irq(NVIC_TIM1_UP_IRQ);currFreqHz=-1;nvic_enable_irq(NVIC_TIM1_UP_IRQ);
 		#else
 		performGainCal(vnaMeasurement, gainTable, RFSW_BBGAIN_MAX);
 		#endif
@@ -2449,6 +2468,9 @@ namespace UIActions {
 	int config_save() {
 		ecalIgnoreValues = 1000000;
 		int ret = flash_config_save();
+#ifdef DT_V2
+		vnaMeasurement.resetSweep();usbTxQueueRPos=usbTxQueueWPos;dt_tx_reset_stage();
+#endif
 		ecalIgnoreValues = 20;
 		return ret;
 	}

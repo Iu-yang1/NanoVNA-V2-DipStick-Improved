@@ -1,0 +1,2 @@
+#pragma once
+#define BOARD_MEASUREMENT_FIRST_POINT_WAIT 2

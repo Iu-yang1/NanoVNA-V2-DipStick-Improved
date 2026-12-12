@@ -27,7 +27,7 @@ using namespace mculib;
 enum { EVT_SINGLE_CLICK_V2 = 0x01, EVT_DOWN_LONG_V2 = 0x04, EVT_UP_V2 = 0x10, EVT_DOWN_V2 = 0x20 };
 
 // main2.cpp (DT_V2)
-bool dt_host_collect_blocking(int type);
+bool dt_host_collect_blocking(int type,bool transmission);
 void dt_host_sweep_blocking(void);
 extern volatile uint32_t systemTimeCounter;
 
@@ -153,10 +153,10 @@ bool caldata_verify(int id) {
 	return p && memcmp(p, &current_props, sizeof(properties_t)) == 0;
 }
 int config_save(void) { return UIActions::config_save(); }
-bool cal_collect(int type) {
+bool cal_collect(int type,bool transmission) {
 	if (!(current_props._cal_status & (CALSTAT_LOAD | CALSTAT_OPEN | CALSTAT_SHORT)))
 		cal_range_from(&current_props);       // first part of a new calibration: its range is this sweep
-	return dt_host_collect_blocking(type);
+	return dt_host_collect_blocking(type,transmission);
 }
 void dt_tx_average(int n) { UIActions::set_averaging(n); }
 void cal_done(void) {
