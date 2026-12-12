@@ -12,5 +12,7 @@ int main(void){
  assert(tx_thru_usable(o,s,yo,ys,refl,thru));
  assert(!tx_thru_usable(o,o,yo,ys,refl,thru));
  assert(!tx_thru_usable(o,s,yo,ys,refl,leak));
+ memset(z,0,sizeof(z));q=tx_analyze(z,201,-1,3);assert(!q.valid&&!tx_finite(q.peak));
+ z[50][0]=0.1f;q=tx_analyze(z,201,-1,3);assert(q.valid&&q.index==50);
  return 0;
 }

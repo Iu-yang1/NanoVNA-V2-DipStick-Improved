@@ -128,11 +128,12 @@ static small_function<void()> collectMeasurementCB;
 static volatile bool dt_collect_done;
 static bool dt_saw_sweep_start;
 static bool dt_tx_active, dt_tx_held;
-static int dt_tx_expected;
+extern "C" void dt_tx_reset_stage(void);
+extern "C" bool dt_tx_stage_pair(int,int,const float*,const float*);
 static int32_t dt_tx_ps;
 extern "C" void dt_tx_delay(int32_t ps) {dt_tx_ps=ps;}
 extern "C" void dt_tx_capture(bool active, bool hold) {
-	dt_tx_active=active;dt_tx_held=hold;dt_tx_expected=0;
+	dt_tx_active=active;dt_tx_held=hold;dt_tx_reset_stage();
 	usbTxQueueRPos=usbTxQueueWPos;
 }
 void dt_host_push_event(UIHW::UIEvent e);
@@ -1466,8 +1467,7 @@ static bool processDataPoint() {
 		usbDataPoint& usbDP = usbTxQueue[rdRPos];
 		int freqIndex = usbDP.freqIndex;
 #ifdef DT_V2
-		if(freqIndex == 0) { dt_saw_sweep_start = true; dt_tx_expected=0; }
-		if(dt_tx_active) dt_tx_expected=(freqIndex==dt_tx_expected)?dt_tx_expected+1:-1;
+		if(freqIndex == 0) dt_saw_sweep_start = true;
 #endif
 		
 		/*VNAObservation& value = usbDP.value;
@@ -1529,13 +1529,19 @@ static bool processDataPoint() {
 		else
 		#endif
 		apply_edelay(usbDP.freqIndex, refl, thru);
+		#ifdef DT_V2
+		if(dt_tx_active) {
+			bool ready=dt_tx_stage_pair(freqIndex,vnaMeasurement.sweepPoints,
+				reinterpret_cast<const float*>(&refl),reinterpret_cast<const float*>(&thru));
+			rdRPos=(rdRPos+1)&usbTxQueueMask;
+			usbTxQueueRPos=rdRPos;
+			if(ready)return true;
+			continue;
+		}
+		#endif
 		measuredFreqDomain[0][usbDP.freqIndex] = refl;
 		measuredFreqDomain[1][usbDP.freqIndex] = thru;
-		if ((domain_mode & DOMAIN_MODE) == DOMAIN_FREQ
-#ifdef DT_V2
-			&& !dt_tx_active
-#endif
-		) {
+		if ((domain_mode & DOMAIN_MODE) == DOMAIN_FREQ) {
 			measured[0][usbDP.freqIndex] = refl;
 			measured[1][usbDP.freqIndex] = thru;
 		}
@@ -1544,9 +1550,6 @@ static bool processDataPoint() {
 		usbTxQueueRPos = rdRPos;
 
 		if(freqIndex == vnaMeasurement.sweepPoints - 1) {
-#ifdef DT_V2
-			if(dt_tx_active){if(dt_tx_expected!=vnaMeasurement.sweepPoints)continue;memcpy(measured,measuredFreqDomain,sizeof(measured));dt_tx_expected=0;return true;}
-#endif
 			transform_domain();
 			return true;
 		}

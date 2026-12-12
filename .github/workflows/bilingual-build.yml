@@ -49,8 +49,17 @@ jobs:
           python3 tests/check_native_screens.py /tmp/dt-reference/dt/dt_i18n_reference.h dt/zh_CN.txt native-screens
       - name: Exercise bilingual S21 workspace and four-step calibration
         run: |
-          python3 tools/emu/emu_dt.py binary.bin binary.elf s21-screens 'TXFIXTURE,P:120:328,TXDATA,ASSERT_GFX,SHOT:tx-en,P:160:460,P:120:222,ASSERT_GFX,SHOT:tx-slot,P:120:194,ASSERT_CAL:0,TXTIMEOUT,C,ASSERT_CAL:0,ASSERT_TX_SAVE:0,SHOT:cal-timeout,C,ASSERT_CAL:2,C,ASSERT_CAL:6,C,ASSERT_CAL:7,ASSERT_GFX,SHOT:thru-en,LANG:1,SWEEP,SHOT:thru-zh,C,ASSERT_CAL:1295,ASSERT_TX_SAVE:1,SHOT:cal-done-zh,C,TXDATA,ASSERT_GFX,SHOT:tx-zh'
+          python3 tools/emu/emu_dt.py binary.bin binary.elf s21-screens 'TXFIXTURE,P:120:328,TXDATA,ASSERT_VALUE:-0.84,TXGAP,ASSERT_VALUE:-0.84,ASSERT_GFX,SHOT:tx-en,P:160:460,P:120:222,ASSERT_GFX,SHOT:tx-slot,P:120:194,ASSERT_CAL:0,TXTIMEOUT,C,ASSERT_CAL:0,ASSERT_TX_SAVE:0,SHOT:cal-timeout,C,ASSERT_CAL:2,C,ASSERT_CAL:6,C,ASSERT_CAL:7,ASSERT_GFX,SHOT:thru-en,LANG:1,ASSERT_GFX,SHOT:thru-zh,C,ASSERT_CAL:1295,ASSERT_TX_SAVE:1,SHOT:cal-done-zh,C,TXDATA,ASSERT_VALUE:-0.84,ASSERT_GFX,SHOT:tx-zh,P:96:460,ASSERT_HOLD:1,P:96:460,ASSERT_HOLD:0,TXDATA,ASSERT_VALUE:-0.84,P:224:460,P:120:422,P:120:155,P:120:231,LONG,LONG,TXDATA:6,ASSERT_VALUE:-6,SHOT:normalized-zh'
           python3 tools/emu/emu_dt.py binary.bin binary.elf s21-screens 'TXFIXTURE,P:120:328,TXDATA,ASSERT_GFX,SHOT:dt-en,THEME:1,TXDATA,ASSERT_GFX,SHOT:night-en,THEME:2,TXDATA,ASSERT_GFX,SHOT:day-en,THEME:3,TXDATA,ASSERT_GFX,SHOT:phosphor-en,THEME:4,TXDATA,ASSERT_GFX,SHOT:cb-en,LANG:1,TXDATA,ASSERT_GFX,SHOT:cb-zh,THEME:0,TXDATA,ASSERT_GFX,SHOT:dt-zh,THEME:1,TXDATA,ASSERT_GFX,SHOT:night-zh,THEME:2,TXDATA,ASSERT_GFX,SHOT:day-zh,THEME:3,TXDATA,ASSERT_GFX,SHOT:phosphor-zh,C,SHOT:phase-zh,C,SHOT:linear-zh,C,SHOT:unwrap-zh,C,SHOT:delay-zh,C,SHOT:real-zh,C,SHOT:imag-zh'
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          p=Path('s21-screens')
+          assert (p/'thru-en.png').read_bytes() != (p/'thru-zh.png').read_bytes()
+          assert all(Image.open(f).size==(320,480) for f in p.glob('*.png'))
+          for theme in ('dt','night','day','phosphor','cb'):
+              assert (p/(theme+'-en.png')).read_bytes() != (p/(theme+'-zh.png')).read_bytes()
+          PY
       - name: Upload S21 emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4

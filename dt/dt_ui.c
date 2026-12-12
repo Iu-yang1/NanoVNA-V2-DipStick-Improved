@@ -694,17 +694,17 @@ static void dt_build_model(void) {
     if(U.have&&sweep_points>=2){
       int n=sweep_points,k=U.tx_mk<n?U.tx_mk:n-1;
       float df=getFrequencyStep();tx_result_t a=tx_analyze(measured[1],n,U.tx_mark?k:-1,U.tx_drop);
-      dt_cat(dt_fmt_fixed(val[0],a.peak,2)," dB");M.items[0].value=val[0];
+      if(a.valid){dt_cat(dt_fmt_fixed(val[0],a.peak,2)," dB");M.items[0].value=val[0];}
       if(a.edges==3){float bw=(a.right-a.left)*df;uint32_t fc=U.tx_lo+(uint32_t)((a.left+a.right)*0.5f*df);dt_fmt_tx_freq(val[1],fc);dt_fmt_freq(val[2],(uint32_t)bw);M.items[1].value=val[1];M.items[2].value=val[2];if(bw>0&&U.tx_drop==3&&fc/bw<1e7f){dt_fmt_fixed(val[3],fc/bw,2);M.items[3].value=val[3];}}
-      dt_cat(dt_fmt_fixed(val[4],-tx_db(measured[1][k]),2)," dB");M.items[4].value=val[4];
+      float loss=-tx_db(measured[1][k]);if(tx_finite(loss)){dt_cat(dt_fmt_fixed(val[4],loss,2)," dB");M.items[4].value=val[4];}
       float gd=tx_value(measured[1],n,k,TX_DELAY,U.tx_aperture,df);
       if(tx_finite(gd)&&fabsf(gd)<1e7f){dt_cat(dt_fmt_fixed(val[5],gd,2)," ns");M.items[5].value=val[5];}
       if(U.tx_delta_on){int l=U.tx_mk2<n?U.tx_mk2:n-1,h=k;if(l>h){int t=l;l=h;h=t;}float max=-300,min=300;
-        for(int i=l;i<=h;i++){float d=tx_db(measured[1][i]);if(d>max)max=d;if(d<min)min=d;}
-        dt_cat(dt_fmt_fixed(val[6],max-min,2)," dB");M.items[6].value=val[6];
-        dt_cat(dt_fmt_fixed(val[7],a.peak-max,2)," dB");M.items[7].value=val[7];}
+        for(int i=l;i<=h;i++){float d=tx_db(measured[1][i]);if(!tx_finite(d))continue;if(d>max)max=d;if(d<min)min=d;}
+        if(max>=min){dt_cat(dt_fmt_fixed(val[6],max-min,2)," dB");M.items[6].value=val[6];
+        if(a.valid){dt_cat(dt_fmt_fixed(val[7],a.peak-max,2)," dB");M.items[7].value=val[7];}}}
     }
-    M.note="Ripple and rejection use the interval between markers.";
+    M.note="Absolute S21. Ripple and rejection use the interval between markers.";
     dt_set_keys("BACK",NULL,NULL,NULL);break;
   }
   case V_TX: {
@@ -724,7 +724,7 @@ static void dt_build_model(void) {
       if(M.tx_norm)M.tx_value-=U.tx_reference[k]*0.01f;
       int k2=U.tx_mk2<n?U.tx_mk2:n-1;
       M.tx_delta=U.tx_delta_on?M.tx_value-tx_value(measured[1],n,k2,U.tx_fmt,U.tx_aperture,df)+(M.tx_norm?U.tx_reference[k2]*0.01f:0):0;
-      M.chart_n=n<DT_CHART_MAX?n:DT_CHART_MAX;M.mk=k*(M.chart_n-1)/(n-1);
+      M.chart_n=n<DT_CHART_MAX?n:DT_CHART_MAX;M.mk=k*(M.chart_n-1)/(n-1);M.tx_mk2=k2*(M.chart_n-1)/(n-1);
       float phase=tx_phase(measured[1][0]);int prev=0;
       M.tx_ref=U.tx_ref==2 && U.tx_fmt==TX_DB && !M.tx_dual && !M.tx_norm;
       for(int i=0;i<M.chart_n;i++){
@@ -1032,12 +1032,34 @@ static void dt_flush(int y, int h, const uint16_t *buf) {
   lcd_bulk(0, y, DT_DW, h);   // real pixels (the same as DT_W on the H4)
 }
 
+// The strip renderer's display list lives only during dt_render(). Outside
+// rendering, use that same memory to stage a complete S11/S21 sweep.
+// The V2 DT build aliases measuredFreqDomain to measured, so a separate
+// staging area is essential for coherent snapshots and hold/marker readouts.
+static uint32_t dt_gfx_mem[(8020 + (sizeof(void *) - 4) * 2 * 150) / 4];
+_Static_assert(sizeof dt_gfx_mem >= sizeof measured, "staging must fit both channels");
+static int tx_expected = -1;
+void dt_tx_reset_stage(void) { tx_expected=-1; }
+bool dt_tx_stage_pair(int index,int count,const float *refl,const float *thru) {
+  if(index==0)tx_expected=0;
+  if(index!=tx_expected || count<2 || count>SWEEP_POINTS_MAX || index<0 || index>=count){
+    tx_expected=-1;return false;
+  }
+  uint8_t *buf=(uint8_t *)dt_gfx_mem;
+  memcpy(buf+index*8,refl,8);
+  memcpy(buf+(SWEEP_POINTS_MAX+index)*8,thru,8);
+  if(++tx_expected!=count)return false;
+  memcpy(measured[0],buf,count*8);
+  memcpy(measured[1],buf+SWEEP_POINTS_MAX*8,count*8);
+  tx_expected=-1;
+  return true;
+}
 static void dt_render(void) {
   // DipStick's own drawing memory. (It used to borrow the classic plot's
   // trace_index, but that shrinks with the point count: about 4 KB at 201.)
   // 8020 bytes on the H4; a 64-bit host (the simulator) has bigger primitives
   // (pointers), so it gets the same room for points and text
-  static uint32_t dt_gfx_mem[(8020 + (sizeof(void *) - 4) * 2 * 150) / 4];
+  dt_tx_reset_stage();
   DT_STEP("render v%d", U.view);
   dt_gfx_set_memory(dt_gfx_mem, sizeof dt_gfx_mem);
   dt_build_model();
@@ -1890,7 +1912,7 @@ static void dt_select(void) {
     switch(U.sel){
       case 0:case 1:U.tx_key=U.sel+3;dt_kp_open();return;
       case 2:U.tx_single=1;U.tx_hold=0;U.have=false;dt_tx_capture(true,false);dt_go(V_TX,0);return;
-      case 3:if(U.have&&dt_tx_cal()){U.tx_ref=2;U.tx_norm=0;for(int i=0;i<sweep_points;i++){float v=tx_db(measured[1][i]);if(!tx_finite(v)||v>327||v< -327){U.tx_ref=0;break;}U.tx_reference[i]=(int16_t)(v*100);}}break;
+      case 3:if(U.have){U.tx_ref=2;U.tx_norm=0;for(int i=0;i<sweep_points;i++){float v=tx_db(measured[1][i]);if(!tx_finite(v)||v>327||v< -327){U.tx_ref=0;break;}U.tx_reference[i]=(int16_t)(v*100);}}break;
       case 4:if(U.tx_ref)U.tx_ref=3-U.tx_ref;break;
       case 5:if(U.tx_ref){U.tx_norm^=1;U.tx_fmt=TX_DB;}break;
       case 6:dt_go(V_TX_ANALYSIS,0);return;

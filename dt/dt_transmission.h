@@ -4,13 +4,13 @@
 #include <stdint.h>
 #include <string.h>
 enum { TX_DB, TX_PHASE, TX_LINEAR, TX_UNWRAP, TX_DELAY, TX_REAL, TX_IMAG, TX_FORMATS };
-typedef struct { float peak, minimum, left, right, ripple; int index; uint8_t edges; } tx_result_t;
+typedef struct { float peak, minimum, left, right, ripple; int index; uint8_t edges, valid; } tx_result_t;
 static inline int tx_finite(float f) {
   uint32_t u; memcpy(&u,&f,4); return (u & 0x7f800000u) != 0x7f800000u;
 }
 static inline float tx_db(const float *z) {
   if(!tx_finite(z[0])||!tx_finite(z[1]))return NAN;
-  float p=z[0]*z[0]+z[1]*z[1]; return 10.0f*log10f(p>1e-30f?p:1e-30f);
+  float p=z[0]*z[0]+z[1]*z[1]; return p>0&&tx_finite(p)?10.0f*log10f(p):NAN;
 }
 static inline float tx_phase(const float *z) { return atan2f(z[1],z[0]); }
 static inline float tx_diff(const float *a,const float *b) {
@@ -48,8 +48,9 @@ static inline float tx_value(const float (*z)[2],int n,int k,int fmt,int apertur
 static inline tx_result_t tx_analyze(const float (*z)[2],int n,int peak,float drop) {
   tx_result_t r={.peak=-300,.minimum=300,.left=0,.right=0,.ripple=0,.index=0,.edges=0};
   if(n<2)return r;
-  for(int i=0;i<n;i++) {float d=tx_db(z[i]);if(!tx_finite(d))continue;if(d>r.peak){r.peak=d;r.index=i;}if(d<r.minimum)r.minimum=d;}
-  if(peak>=0 && peak<n){r.index=peak;r.peak=tx_db(z[peak]);}
+  for(int i=0;i<n;i++) {float d=tx_db(z[i]);if(!tx_finite(d))continue;if(!r.valid||d>r.peak){r.peak=d;r.index=i;}if(!r.valid||d<r.minimum)r.minimum=d;r.valid=1;}
+  if(!r.valid){r.peak=r.minimum=NAN;return r;}
+  if(peak>=0 && peak<n && tx_finite(tx_db(z[peak]))){r.index=peak;r.peak=tx_db(z[peak]);}
   float target=r.peak-drop;
   for(int i=r.index;i>0;i--){float a=tx_db(z[i-1]),b=tx_db(z[i]);if(tx_finite(a)&&tx_finite(b)&&a<=target && b>target){r.left=i-1+(target-a)/(b-a);r.edges|=1;break;}}
   for(int i=r.index;i<n-1;i++){float a=tx_db(z[i]),b=tx_db(z[i+1]);if(tx_finite(a)&&tx_finite(b)&&b<=target && a>target){r.right=i+(target-a)/(b-a);r.edges|=2;break;}}

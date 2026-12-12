@@ -1329,7 +1329,8 @@ static void build_tx(const dt_model_t *m) {
   char b[32];const int x=54,y=116,w=254,h=208;
   dt_text(14,28,&dt_font_small,T->muted,DT_LEFT,m->tx_norm?"Normalized":m->tx_format);
   dt_text(DT_W-14,28,&dt_font_small,T->accent_text,DT_RIGHT,m->tx_status);
-  dt_fmt_tx_freq(b,m->mk_f);dt_text(14,47,&dt_font_body,T->text,DT_LEFT,dt_strdup(b));
+  if(m->chart_n>=2)dt_fmt_tx_freq(b,m->mk_f);else strcpy(b,"--");dt_text(14,47,&dt_font_body,T->text,DT_LEFT,dt_strdup(b));
+  dt_fmt_uint(b,m->tx_points);dt_text(306,48,&dt_font_small,T->muted,DT_RIGHT,dt_strdup(b));dt_text(269,48,&dt_font_small,T->muted,DT_RIGHT,"POINTS");
   if(m->tx_valid)tx_number(b,m->tx_value,m->tx_unit);else strcpy(b,"--");
   dt_text(14,70,&dt_font_title,T->strong,DT_LEFT,dt_strdup(b));
   if(m->tx_dual){tx_number(b,m->tx_other,"dB");dt_text(DT_W-14,72,&dt_font_body,T->good,DT_RIGHT,dt_strdup(b));}
@@ -1347,12 +1348,14 @@ static void build_tx(const dt_model_t *m) {
       int start=0;
       for(int i=0;i<=m->chart_n;i++){
         if(i==m->chart_n||!tx_finite(a[i])||(i>start&&m->tx_fmt==TX_PHASE&&fabsf(a[i]-a[i-1])>180)){
-          if(i-start>=2)dt_polyline(dt_pts+2*start,i-start,ch?1:2,ch?T->good:T->trace_color);
+          if(ch){for(int j=start;j+1<i;j+=6)dt_polyline(dt_pts+2*j,i-j<4?i-j:4,1,T->good);}
+          else if(i-start>=2)dt_polyline(dt_pts+2*start,i-start,2,T->trace_color);
           start=i==m->chart_n||!tx_finite(a[i])?i+1:i;
         }
         if(i<m->chart_n&&tx_finite(a[i])){float v=(a[i]-lo)/(hi-lo);if(v<0)v=0;if(v>1)v=1;dt_pts[2*i]=x+i*(w-1)/(m->chart_n-1);dt_pts[2*i+1]=y+h-1-(int)(v*(h-1));}
       }
     }
+    if(m->tx_delta_on)dt_vdash(x+m->tx_mk2*(w-1)/(m->chart_n-1),y,h,1,4,4,T->muted);
     dt_vline(x+m->mk*(w-1)/(m->chart_n-1),y,h,1,T->strong);
   }
   dt_fmt_tx_freq(b,m->f0);dt_text(x,y+h+5,&dt_font_small,T->muted,DT_LEFT,dt_strdup(b));
@@ -1360,8 +1363,8 @@ static void build_tx(const dt_model_t *m) {
   dt_text(14,350,&dt_font_small,T->trace_color,DT_LEFT,"S21");
   if(m->tx_dual||m->tx_ref)dt_text(70,350,&dt_font_small,T->good,DT_LEFT,m->tx_dual?"S11":"Reference trace");
   if(m->chart_n>=2){
-    tx_number(b,m->tx_peak,"dB");row(368,23,"Peak",dt_strdup(b),T->text);
-    if(m->tx_edges==3)dt_fmt_freq(b,(uint32_t)m->tx_bw);else strcpy(b,"--");row(391,23,"Bandwidth",dt_strdup(b),T->text);
+    tx_number(b,m->tx_peak,"dB");row(368,23,m->tx_norm?"Abs. peak":"Peak",dt_strdup(b),T->text);
+    if(m->tx_edges==3)dt_fmt_freq(b,(uint32_t)m->tx_bw);else strcpy(b,"--");row(391,23,m->tx_norm?"Abs. BW":"Bandwidth",dt_strdup(b),T->text);
     if(m->tx_delta_on)tx_number(b,m->tx_delta,m->tx_unit);else strcpy(b,"--");row(414,23,"Delta marker",dt_strdup(b),T->text);
   }else dt_text(14,380,&dt_font_body,T->muted,DT_LEFT,"Sweeping...");
   soft_keys(m);

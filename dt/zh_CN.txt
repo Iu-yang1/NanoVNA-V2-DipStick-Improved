@@ -388,3 +388,6 @@ ER=>增强
 Raw / calibrated=>原始 / 校准
 Raw=>原始
 Peak at marker=>以光标为峰值
+Abs. peak=>绝对峰值
+Abs. BW=>绝对带宽
+Absolute S21. Ripple and rejection use the interval between markers.=>使用绝对 S21。纹波与抑制度使用两个光标之间的区间。
