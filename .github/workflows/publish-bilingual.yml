@@ -13,7 +13,8 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     env:
-      SOURCE_SHA: 3072e94082795b8ea032242995cdad135f598db0
+      SOURCE_SHA: 6f7f6aaec380cae581c46f816fe2275ce302c423
+      PREVIOUS_SOURCE_SHA: 3072e94082795b8ea032242995cdad135f598db0
       BASELINE_SHA: 64d7b0f4153fb37e51ccecd910815650ab349983
       TAG: V2-0.6-bilingual.1
     steps:
@@ -34,7 +35,7 @@ jobs:
         run: |
           mkdir -p /tmp/dt-reference/tools /tmp/dt-reference/dt
           git show "$BASELINE_SHA:tools/gen_zh_font.py" > /tmp/dt-reference/tools/gen_zh_font.py
-          git show "$BASELINE_SHA:dt/zh_CN.txt" > /tmp/dt-reference/dt/zh_CN.txt
+          cp dt/zh_CN.txt /tmp/dt-reference/dt/zh_CN.txt
           python3 /tmp/dt-reference/tools/gen_zh_font.py --output /tmp/dt-reference/dt/dt_i18n_reference.h
           python3 tools/gen_zh_font.py --keys-output /tmp/dt-reference/dt/dt_i18n_test_keys.h
           cc -std=c11 -O2 -Wall -Wextra -DDT_I18N_BASELINE -I dt -I /tmp/dt-reference/dt tests/test_i18n.c dt/dt_i18n.c dt/dt_gfx.c dt/dt_fonts.c -o /tmp/test_i18n
@@ -46,6 +47,28 @@ jobs:
       - name: Verify language selection in ARM emulator
         run: |
           python3 tools/emu/emu_dt.py binary.bin binary.elf screenshots 'ASSERT_LANG:0,SHOT:main-en,P:120:256,SHOT:settings-en,P:120:307,ASSERT_LANG:1,ASSERT_SAVED:1,SHOT:settings-zh,RESTART,ASSERT_LANG:1,SHOT:main-zh,P:120:256,P:120:307,ASSERT_LANG:0,ASSERT_SAVED:0,SHOT:settings-en-restored,RESTART,ASSERT_LANG:0'
+      - name: Capture revised PR screenshots
+        run: |
+          mkdir -p pr-screens
+          python3 tools/emu/emu_dt.py binary.bin binary.elf pr-screens 'ASSERT_LANG:0,SHOT:main-en,P:120:256,SHOT:settings-en,P:120:307,ASSERT_LANG:1,ASSERT_SAVED:1,SHOT:settings-zh,RESTART,ASSERT_LANG:1,SHOT:main-zh,LONG,SHOT:antenna-check-zh,LONG,P:120:112,SHOT:tune-zh,LONG,P:120:290,SHOT:advanced-zh'
+          python3 tools/emu/emu_dt.py binary.bin binary.elf pr-screens 'P:120:256,P:120:307,ASSERT_LANG:1,RESTART,ASSERT_LANG:1,P:120:40,P:120:40,P:120:40,SHOT:calibration-zh,P:120:40,SHOT:calibration-step-zh'
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          files = sorted(Path('pr-screens').glob('*.png'))
+          assert len(files) == 9, files
+          for p in files:
+              with Image.open(p) as im:
+                  assert im.size == (320, 480), (p, im.size)
+                  assert len(im.getcolors(320*480)) >= 3, p
+          assert len({p.read_bytes() for p in files}) == len(files)
+          PY
+          (cd pr-screens && sha256sum *.png > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-pr-screenshots
+          path: pr-screens/
+          if-no-files-found: error
       - name: Prepare release assets
         run: |
           mkdir -p release
@@ -58,15 +81,17 @@ jobs:
           基于上游 NanoVNA-V2-DipStick V2-0.6 / DT-1.14，适用于 SAA-2N（HW 2_2，4 英寸 ST7796）。
           
           - English / 简体中文运行时切换与设置持久化。
-          - 326 条翻译、415 个原生中文字形；修复小字号缺笔画和模糊。
+          - 324 条中文翻译、2 条保留英文的 HF 校准标签、410 个原生中文字形；修复小字号缺笔画和模糊。
+          - 校准页保留 HF all bands / HF ALL 英文标签，当前波段替代仅此波段；统一史密斯圆图、电阻电抗、光标、波段边界等 RF 术语。
           - 中文行字典、重复行编码、字符串共享及字形度量无损压缩。
           - 固件实际大小：$(stat -c %s binary.bin) B；验收上限 174000 B。
-          - 415 个字形和 326 条翻译与已验收基线逐项等价，ARM UI 模拟通过。
-          - 用户已确认压缩版实机使用效果满意。未改变 RF 测量算法、校准分区和 bootloader。
+          - 410 个字形和 326 个目录条目与未压缩参考逐项等价，ARM UI 模拟通过。
+          - 用户已确认上一压缩版实机使用效果满意。本次修订为翻译和校准状态文字修正；尚未实机复测。未改变 RF 测量算法、校准分区和 bootloader。
           
           下载 .bin 文件，沿用现有 SAA-2N 刷写流程。其他硬件版本不适用。SHA256SUMS.txt 用于完整性校验。
           
           Source: $SOURCE_SHA
+          Replaces the previous release build at $PREVIOUS_SOURCE_SHA, using the same version label by request.
           PRs: #1 and #2
           
           Based on upstream ukbodypilot/NanoVNA-V2-DipStick and HamRadioDude/NanoVNA-DipStick; GPL v3 or later. Noto Sans CJK SC: SIL OFL 1.1; see dt/FONTS-LICENSE.md.
@@ -77,13 +102,62 @@ jobs:
           name: saa2n-bilingual-release
           path: release/
           if-no-files-found: error
-      - name: Publish immutable version
+      - name: Replace existing release with verified firmware
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release already exists; refusing to replace its assets."
-            exit 1
+          current=$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)
+          test "$current" = "$PREVIOUS_SOURCE_SHA" || test "$current" = "$SOURCE_SHA"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease
+          gh release upload "$TAG" release/* --clobber --repo "$GITHUB_REPOSITORY"
+          if [ "$current" != "$SOURCE_SHA" ]; then
+            git push --force-with-lease="refs/tags/$TAG:$PREVIOUS_SOURCE_SHA" origin "$SOURCE_SHA:refs/tags/$TAG"
           fi
-          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "SAA-2N V2-0.6 Bilingual 1" --notes-file release-notes.md
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --latest --notes-file release-notes.md
+          test "$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)" = "$SOURCE_SHA"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,url,isDraft,isPrerelease,assets
+      - name: Update preview branch and embedded draft
+        run: |
+          git fetch origin refs/heads/docs/bilingual-pr-preview
+          git worktree add --detach /tmp/pr-preview FETCH_HEAD
+          cp pr-screens/*.png pr-screens/SHA256SUMS.txt /tmp/pr-preview/doc/pr-preview/
+          export FIRMWARE_SIZE=$(stat -c %s binary.bin)
+          cd /tmp/pr-preview
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path('doc/pr-preview/README.md')
+          s = p.read_text()
+          s = s.replace('3072e94082795b8ea032242995cdad135f598db0', os.environ['SOURCE_SHA'])
+          s = s.replace('Calibration | Advanced', 'Calibration (current band selected) | Advanced')
+          s += '\n### HF calibration step\n\n![HF calibration step](calibration-step-zh.png)\n'
+          p.write_text(s)
+          PY
+          git add doc/pr-preview/*.png doc/pr-preview/SHA256SUMS.txt doc/pr-preview/README.md
+          git commit -m 'Refresh emulator screenshots for reviewed RF terminology [skip ci]'
+          export PREVIEW_SHA=$(git rev-parse HEAD)
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path('doc/pr-preview/UPSTREAM-PR-DRAFT.md')
+          s = p.read_text()
+          size = int(os.environ['FIRMWARE_SIZE'])
+          s = s.replace('91392843c8f600df01e730732d9faf083e08e0f9', os.environ['PREVIEW_SHA'])
+          s = s.replace('48929467938', os.environ['GITHUB_RUN_ID']).replace('48928636273', os.environ['GITHUB_RUN_ID'])
+          s = s.replace('48927994971', '48930301510')
+          s = s.replace('326 translated UI strings and a subset of 415 Chinese glyphs.', '324 translated UI strings, two intentionally untranslated HF calibration labels, and a subset of 410 Chinese glyphs.')
+          s = s.replace('all 415 Chinese glyphs', 'all 410 Chinese glyphs').replace('all 326 translated strings', 'all 326 catalog entries (including two English labels)')
+          s = s.replace('against the uncompressed bilingual reference', 'against an uncompressed reference generated from the reviewed catalog')
+          s = s.replace('173,020', f'{size:,}').replace('7,204', f'{180224-size:,}').replace('96.00%', f'{100*size/180224:.2f}%').replace('1,612', f'{174632-size:,}')
+          s = s.replace('Language preferences are retained across power cycles; English remains the default.', 'Language preferences are retained across power cycles; English remains the default.\n- Reviewed the Chinese RF terminology: standard Smith chart, resistance/reactance, marker, SWR minima, band limits, and calibration terminology. Retain the original HF calibration labels and use the Chinese equivalent of Current band.')
+          s = s.replace('Physical SAA-2N testing, including iterative improvements to Chinese font readability and user acceptance of the compressed version.', 'Physical SAA-2N testing of the previously released compressed version. The terminology-only revision is verified by host tests and the ARM emulator; physical retesting of this revision is pending.')
+          s = s.replace('| Calibration | Advanced |', '| Calibration (current band selected) | Advanced |')
+          root = f"https://raw.githubusercontent.com/{os.environ['GITHUB_REPOSITORY']}/{os.environ['PREVIEW_SHA']}/doc/pr-preview/"
+          s = s.replace('</details>', f'<img src="{root}calibration-step-zh.png" alt="HF calibration step" width="240">\n\n</details>', 1)
+          p.write_text(s)
+          PY
+          git add doc/pr-preview/UPSTREAM-PR-DRAFT.md
+          git commit -m 'Update upstream PR draft with terminology review and revised images [skip ci]'
+          git push origin HEAD:docs/bilingual-pr-preview
