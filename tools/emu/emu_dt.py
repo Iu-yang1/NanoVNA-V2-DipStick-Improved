@@ -282,6 +282,7 @@ if 'config_save' in syms:
 hooks['UIActions::set_sweep_points']=tx_set_points
 hooks['UIActions::set_sweep_frequency']=tx_set_freq
 hooks['dt_host_collect_blocking']=tx_collect
+hooks['dt_host_sweep_blocking']=lambda uc,a,s,_:ret(uc,1)
 for n, fn in hooks.items():
     a = S(n) & ~1
     uc.hook_add(UC_HOOK_CODE, fn, begin=a, end=a)

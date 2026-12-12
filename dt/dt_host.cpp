@@ -28,7 +28,7 @@ enum { EVT_SINGLE_CLICK_V2 = 0x01, EVT_DOWN_LONG_V2 = 0x04, EVT_UP_V2 = 0x10, EV
 
 // main2.cpp (DT_V2)
 bool dt_host_collect_blocking(int type,bool transmission);
-void dt_host_sweep_blocking(void);
+bool dt_host_sweep_blocking(void);
 extern volatile uint32_t systemTimeCounter;
 
 // Same layout as properties_t in dt_host.h (the C view of a slot header)
@@ -85,11 +85,11 @@ void set_sweep_points(int points) { UIActions::set_sweep_points(points); }
 void set_sweep_frequency(int type, uint32_t f) {
 	UIActions::set_sweep_frequency((SweepParameter) type, (freqHz_t) f);
 }
-void dt_sweep_now(uint32_t lo, uint32_t hi, uint16_t points) {
+bool dt_sweep_now(uint32_t lo, uint32_t hi, uint16_t points) {
 	set_sweep_points(points);
 	set_sweep_frequency(ST_START, lo);
 	set_sweep_frequency(ST_STOP, hi);
-	dt_host_sweep_blocking();
+	return dt_host_sweep_blocking();
 }
 
 //------------------------------------------------------------------------------

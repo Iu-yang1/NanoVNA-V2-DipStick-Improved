@@ -1344,23 +1344,23 @@ static void dt_cable_measure(void) {
   dt_render();
   dt_cable_t a = {0}, b = {0}, c = {0};
   if (sa >= 0) {
-    load_properties(sa);
-    dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
-    dt_cable_analyze(&a, 3600000, 28000000);
-    if (!(a.flags & DT_CABLE_LOADED)) { U.cab_loss_hf = a.loss_hi; dt_cable_losses(); }
+    if(!load_properties(sa)&&dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX)){
+      dt_cable_analyze(&a, 3600000, 28000000);
+      if (!(a.flags & DT_CABLE_LOADED)) { U.cab_loss_hf = a.loss_hi; dt_cable_losses(); }
+    }
   }
   float len_a = DT_C_MPS * 0.66f * a.delay / 2;
   if (sb >= 0) {
-    load_properties(sb);
-    dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
-    dt_cable_analyze(&b, 50000000, 146000000);
-    if (!(b.flags & DT_CABLE_LOADED)) { U.cab_loss_vhf = b.loss_hi; dt_cable_losses(); }
+    if(!load_properties(sb)&&dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX)){
+      dt_cable_analyze(&b, 50000000, 146000000);
+      if (!(b.flags & DT_CABLE_LOADED)) { U.cab_loss_vhf = b.loss_hi; dt_cable_losses(); }
+    }
   }
   if (sc >= 0) {                                  // LoRa: loss only (too fine to follow long cables)
-    load_properties(sc);
-    dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
-    dt_cable_analyze(&c, 868000000, 915000000);
-    if (!(c.flags & DT_CABLE_LOADED)) dt_cable_losses();
+    if(!load_properties(sc)&&dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX)){
+      dt_cable_analyze(&c, 868000000, 915000000);
+      if (!(c.flags & DT_CABLE_LOADED)) dt_cable_losses();
+    }
   }
   // Short cables: the VHF sweep turns the phase further, so it is finer.
   // Long ones: only the HF sweep can follow the phase without skipping turns.
@@ -1493,7 +1493,7 @@ static void dt_multi_scan(void) {
     U.multi_state[i] = 3;
     dt_render();
     if (slot != loaded) { load_properties(slot); loaded = slot; }
-    dt_sweep_now(dt_band_lo(b), dt_band_hi(b), 51);
+    if(!dt_sweep_now(dt_band_lo(b), dt_band_hi(b), 51)){U.multi_state[i]=0;continue;}
     int imin = 0;
     float smin = INFINITY;
     for (int k = 0; k < sweep_points; k++) {

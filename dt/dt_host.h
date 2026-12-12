@@ -142,7 +142,7 @@ void set_sweep_frequency(int type, freq_t f);
 freq_t get_sweep_frequency(int type);
 freq_t getFrequency(int i);
 freq_t getFrequencyStep(void);
-void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points);   // blocking sweep, results in measured[]
+bool dt_sweep_now(freq_t lo, freq_t hi, uint16_t points);   // blocking sweep, results in measured[]
 
 static inline void set_trace_type(int t, int type, int ch) { (void)t; (void)type; (void)ch; }
 static inline void set_trace_enable(int t, bool e) { (void)t; (void)e; }

@@ -477,9 +477,8 @@ static uint8_t dt_coax_stride;
 static int8_t  dt_coax_slot = -1;
 static uint16_t dt_coax_n;
 
-static void dt_coax_sweep(int slot) {
-  load_properties(slot);
-  dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
+static bool dt_coax_sweep(int slot) {
+  return !load_properties(slot)&&dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
 }
 
 int dt_coaxtest_open(dt_cable_t *c) {
@@ -488,13 +487,13 @@ int dt_coaxtest_open(dt_cable_t *c) {
   dt_coax_slot = -1;
   if (sa < 0 && sb < 0) return -1;
   int s = sa >= 0 ? sa : sb;
-  dt_coax_sweep(s);
+  if(!dt_coax_sweep(s))return -1;
   dt_cable_analyze(c, s == sa ? 3600000 : 50000000, s == sa ? 28000000 : 146000000);
   // Short cables: the VHF/UHF sweep turns the phase further, so it reads finer
   if (s == sa && sb >= 0 && (c->flags & DT_CABLE_VALID) && !(c->flags & DT_CABLE_ALIAS) &&
       299792458.0f * 0.66f * c->delay / 2 < 15.0f) {
     s = sb;
-    dt_coax_sweep(s);
+    if(!dt_coax_sweep(s))return -1;
     dt_cable_analyze(c, 50000000, 146000000);
   }
   dt_coax_stride = (uint8_t)((sweep_points + DT_COAX_KEEP - 1) / DT_COAX_KEEP);
@@ -522,7 +521,7 @@ static void dt_g2z(float gr, float gi, float *zr, float *zi) {
 float dt_coaxtest_z0(dt_cable_t *c) {
   c->flags = 0;
   if (dt_coax_slot < 0) return 0;
-  dt_coax_sweep(dt_coax_slot);
+  if(!dt_coax_sweep(dt_coax_slot))return -1;
   dt_cable_analyze(c, frequency0, frequency1);
   if (!(c->flags & DT_CABLE_VALID) || !(c->flags & DT_CABLE_SHORT) || (c->flags & DT_CABLE_LOADED)) return -1;
   int k = 0;

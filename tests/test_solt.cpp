@@ -25,5 +25,13 @@ int main(){
      close(b,enhanced?t:t*(1.f-es*gref)/(1.f-es*g));
    }
  }
+ // SOL-only correction must remain valid even with invalid transmission.
+ p._cal_status=CALSTAT_APPLY|CALSTAT_OPEN|CALSTAT_SHORT|CALSTAT_LOAD;
+ p._cal_data[CAL_ISOLN_OPEN][i]=complexf(NAN,NAN);
+ auto a=reflection(complexf(.35f,-.2f)),b=complexf(NAN,NAN);
+ SOLT_correct(p,i,a,b);close(a,complexf(.35f,-.2f));
+ for(auto g:{complexf(1,0),complexf(-1,0),complexf(0,0)}){
+   a=reflection(g);b=0.f;SOLT_correct(p,i,a,b);close(a,g);
+ }
  std::puts("SOLT: 2.5 dB raw loss, complex leakage, mismatched DUT, THRU unity and ER modes passed");
 }
