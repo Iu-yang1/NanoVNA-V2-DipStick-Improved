@@ -209,6 +209,32 @@ def tx_data(extra_db=0):
         assert bool(ready)==(i==n-1),(i,ready)
     call('dt_ui_draw',1)
 
+def tx_solt_fixture(enhanced, is_thru):
+    import cmath
+    n=tx_points()
+    # Nonideal complex tracking, including the reported 2.5 dB path loss.
+    d,er,es,leak,slope=.04-.02j,.82+.15j,.24-.19j,.018+.006j,.03-.015j
+    track=10**(-2.5/20)*cmath.exp(.7j)
+    def reflection(g): return d+er*g/(1-es*g)
+    def transmission(g,t): return track*t/(1-es*g)+leak+slope*reflection(g)
+    gref=.08-.04j
+    vals=[reflection(0),reflection(1),reflection(-1),transmission(gref,1),transmission(1,0),transmission(-1,0),reflection(gref)]
+    data=tx_ptr('dt_cal_data')
+    for k,z in enumerate(vals): uc.mem_write(data+k*201*8,struct.pack('<ff',z.real,z.imag)*n)
+    status=1295 if enhanced else 271
+    uc.mem_write(tx_ptr('dt_cal_status_ptr'),struct.pack('<H',status))
+    g,t=(gref,1) if is_thru else (.5+.25j,.1*cmath.exp(.4j))
+    a,b=reflection(g),transmission(g,t)
+    for i in range(n):
+        uc.mem_write(RAM+0xF100,struct.pack('<4f',a.real,a.imag,b.real,b.imag))
+        call('dt_apply_calibration_point',i,RAM+0xF100)
+        v=struct.unpack('<4f',uc.mem_read(RAM+0xF100,16))
+        expected=t if enhanced or is_thru else t*(1-es*gref)/(1-es*g)
+        assert abs(complex(*v[:2])-g)<3e-5 and abs(complex(*v[2:])-expected)<3e-5,(enhanced,is_thru,v,expected)
+        ready=call('dt_tx_stage_pair',i,n,RAM+0xF100,RAM+0xF108)
+        assert bool(ready)==(i==n-1)
+    call('dt_ui_draw',1)
+
 def tx_gap():
     n=tx_points()
     old=bytes(uc.mem_read(S('measured'),201*16))
@@ -368,6 +394,8 @@ for step in script.split(','):
     elif step == 'TXDATA': tx_data()
     elif step.startswith('TXDATA:'): tx_data(float(step.split(':')[1]))
     elif step == 'TXGAP': tx_gap()
+    elif step.startswith('TXSOLT:'):
+        _,er,thru=step.split(':');tx_solt_fixture(int(er),int(thru))
     elif step.startswith('ASSERT_VALUE:'):
         expected=float(step.split(':')[1]);actual=tx_model_float('tx_value')
         assert abs(actual-expected)<0.03,(step,actual)

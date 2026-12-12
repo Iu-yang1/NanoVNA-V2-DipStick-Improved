@@ -26,6 +26,8 @@ jobs:
           /tmp/test_i18n
           cc -std=c11 -O2 -Wall -Wextra tests/test_transmission.c -lm -o /tmp/test_transmission
           /tmp/test_transmission
+          c++ -std=c++17 -O2 -Wall -Wextra tests/test_solt.cpp -o /tmp/test_solt
+          /tmp/test_solt
       - name: Build SAA-2N firmware
         run: |
           ./build-saa2n.sh
@@ -51,6 +53,7 @@ jobs:
         run: |
           python3 tools/emu/emu_dt.py binary.bin binary.elf s21-screens 'TXFIXTURE,P:120:328,TXDATA,ASSERT_VALUE:-0.84,TXGAP,ASSERT_VALUE:-0.84,ASSERT_GFX,SHOT:tx-en,P:160:460,P:120:222,ASSERT_GFX,SHOT:tx-slot,P:120:194,ASSERT_CAL:0,TXTIMEOUT,C,ASSERT_CAL:0,ASSERT_TX_SAVE:0,SHOT:cal-timeout,C,ASSERT_CAL:2,C,ASSERT_CAL:6,C,ASSERT_CAL:7,ASSERT_GFX,SHOT:thru-en,LANG:1,ASSERT_GFX,SHOT:thru-zh,C,ASSERT_CAL:1295,ASSERT_TX_SAVE:1,SHOT:cal-done-zh,C,TXDATA,ASSERT_VALUE:-0.84,ASSERT_GFX,SHOT:tx-zh,P:96:460,ASSERT_HOLD:1,P:96:460,ASSERT_HOLD:0,TXDATA,ASSERT_VALUE:-0.84,P:224:460,P:120:422,P:120:155,P:120:231,LONG,LONG,TXDATA:6,ASSERT_VALUE:-6,SHOT:normalized-zh'
           python3 tools/emu/emu_dt.py binary.bin binary.elf s21-screens 'TXFIXTURE,P:120:328,TXDATA,ASSERT_GFX,SHOT:dt-en,THEME:1,TXDATA,ASSERT_GFX,SHOT:night-en,THEME:2,TXDATA,ASSERT_GFX,SHOT:day-en,THEME:3,TXDATA,ASSERT_GFX,SHOT:phosphor-en,THEME:4,TXDATA,ASSERT_GFX,SHOT:cb-en,LANG:1,TXDATA,ASSERT_GFX,SHOT:cb-zh,THEME:0,TXDATA,ASSERT_GFX,SHOT:dt-zh,THEME:1,TXDATA,ASSERT_GFX,SHOT:night-zh,THEME:2,TXDATA,ASSERT_GFX,SHOT:day-zh,THEME:3,TXDATA,ASSERT_GFX,SHOT:phosphor-zh,C,SHOT:phase-zh,C,SHOT:linear-zh,C,SHOT:unwrap-zh,C,SHOT:delay-zh,C,SHOT:real-zh,C,SHOT:imag-zh'
+          python3 tools/emu/emu_dt.py binary.bin binary.elf s21-screens 'TXFIXTURE,P:120:328,TXSOLT:0:1,ASSERT_VALUE:0,SHOT:thru-response,P:160:460,ASSERT_CAL:1295,TXSOLT:1:1,ASSERT_VALUE:0,SHOT:thru-enhanced,TXSOLT:1:0,ASSERT_VALUE:-20,P:160:460,ASSERT_CAL:271,TXSOLT:0:0,SHOT:response-mismatch,P:224:460,P:120:200,LONG,TXSOLT:1:0,ASSERT_GFX,SHOT:dual-dt,THEME:1,LANG:1,TXSOLT:1:0,ASSERT_GFX,SHOT:dual-night,THEME:2,TXSOLT:1:0,ASSERT_GFX,SHOT:dual-day,THEME:3,TXSOLT:1:0,ASSERT_GFX,SHOT:dual-phosphor,THEME:4,TXSOLT:1:0,ASSERT_GFX,SHOT:dual-cb'
           python3 - <<'PY'
           from pathlib import Path
           from PIL import Image

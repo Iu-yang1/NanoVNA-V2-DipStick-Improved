@@ -1032,6 +1032,10 @@ VNAObservation currDP;
 static void measurementEmitDataPoint(int freqIndex, freqHz_t freqHz, VNAObservation v, const complexf* ecal, bool clipped) {
 	digitalWrite(led, clipped?1:0);
 	bool collectAllowed = true;
+#if BOARD_REVISION < 4 && !defined(BOARD_DISABLE_ECAL)
+	// ECAL is from the last observation, not the sum of N observations.
+	const complexf ecalReference=v[1];
+#endif
 
 #if BOARD_REVISION < 4
 	v[2]*= gainTable[vnaMeasurement.currThruGain] / gainTable[measurementGetDefaultGain(freqHz)];
@@ -1039,11 +1043,9 @@ static void measurementEmitDataPoint(int freqIndex, freqHz_t freqHz, VNAObservat
 	v[2] = applyFixedCorrectionsThru(v[2], freqHz);
 	v[0] = applyFixedCorrections(v[0]/v[1], freqHz) * v[1];
 #endif
-	currDPCnt++;
-	if(freqIndex != lastFreqIndex) {
-		currDPCnt = 0;
-		lastFreqIndex = freqIndex;
-	}
+	// The ADC state machine exposes the observation index before incrementing it.
+	// It also resets it when the sweep restarts or repeats the same frequency.
+	currDPCnt = vnaMeasurement.dpCounterSynth;
 
 	if(currSweepArgs.dataPointsPerFreq > 1 && !usbDataMode) {
 		if(currDPCnt == 0) {
@@ -1073,7 +1075,7 @@ static void measurementEmitDataPoint(int freqIndex, freqHz_t freqHz, VNAObservat
 	collectAllowed = (ecal != nullptr);
 	__sync_synchronize();
 	if(ecal != nullptr) {
-		complexf scale = complexf(1., 0.)/v[1];
+		complexf scale = complexf(1., 0.)/ecalReference;
 		auto ecal0 = ecal[0] * scale;
 #ifdef USE_FIXED_CORRECTION
 		ecal0 = applyFixedCorrections(ecal0, freqHz);
@@ -1192,6 +1194,12 @@ static void setVNASweepToUI() {
 	vnaMeasurement.measurement_mode = MEASURE_MODE_FULL;
 	vnaMeasurement.ecalIntervalPoints = 1;
 	vnaMeasurement.nPeriods = MEASUREMENT_NPERIODS_CALIBRATING;
+	currSweepArgs.startFreqHz=start;
+	currSweepArgs.stepFreqHz=step;
+	currSweepArgs.dataPointsPerFreq=current_props._avg;
+#ifdef DT_V2
+	vnaMeasurement.nPeriodsMultiplier=1;
+#endif
 	vnaMeasurement.setSweep(start, step, current_props._sweep_points, current_props._avg);
 	ecalState = ECAL_STATE_MEASURING;
 #else
@@ -1398,6 +1406,10 @@ cal_interpolate(void)
   int eterm;
   if (src == NULL)
     return;
+#ifdef DT_V2
+  // No old slot may reintroduce standards into a new/disabled calibration.
+  if (!(dst->_cal_status & CALSTAT_APPLY)) return;
+#endif
 
   freqHz_t src_start = src->startFreqHz();
 //freqHz_t src_stop = src->stopFreqHz();
@@ -1409,7 +1421,9 @@ cal_interpolate(void)
   // Upload not interpolated if some
   if (src_start == dst_start && src_step == dst_step && src->_sweep_points == dst->_sweep_points){
     memcpy(current_props._cal_data, src->_cal_data, sizeof(src->_cal_data));
+    #ifndef DT_V2
     cal_status |= (src->_cal_status)&~CALSTAT_APPLY;
+    #endif
     redraw_request |= REDRAW_CAL_STATUS;
     return;
   }
@@ -1452,12 +1466,25 @@ cal_interpolate(void)
       cal_data[eterm][i] = src->_cal_data[eterm][src->_sweep_points-1];
     }
   }
+  #ifdef DT_V2
+  cal_status |= CALSTAT_INTERPOLATED;
+  #else
   cal_status |= (src->_cal_status | CALSTAT_INTERPOLATED)&~CALSTAT_APPLY;
+  #endif
   redraw_request |= REDRAW_CAL_STATUS;
 }
 
 
 // consume all items in the values fifo and update the "measured" array.
+#ifdef DT_V2
+// Used by the actual UI acquisition path and the ARM numerical fixture.
+// Input reflection has already been corrected by the internal ECAL.
+extern "C" __attribute__((noinline)) void dt_apply_calibration_point(int i, float *pair) {
+	complexf refl(pair[0],pair[1]), thru(pair[2],pair[3]);
+	if(current_props._cal_status&CALSTAT_APPLY)SOLT_correct(current_props,i,refl,thru);
+	pair[0]=refl.real();pair[1]=refl.imag();pair[2]=thru.real();pair[3]=thru.imag();
+}
+#endif
 static bool processDataPoint() {
 	int rdRPos = usbTxQueueRPos;
 	int rdWPos = usbTxQueueWPos;
@@ -1477,53 +1504,13 @@ static bool processDataPoint() {
 		auto thru = usbDP.S21;
 
 		refl = ecalApplyReflection(refl, freqIndex);
-		if(current_props._cal_status & CALSTAT_APPLY) {
-			// apply thru leakage correction
-			auto x1 = current_props._cal_data[CAL_SHORT][freqIndex],
-				y1 = current_props._cal_data[CAL_ISOLN_SHORT][freqIndex],
-				x2 = current_props._cal_data[CAL_OPEN][freqIndex],
-				y2 = current_props._cal_data[CAL_ISOLN_OPEN][freqIndex];
-			auto cal_thru_leak_r = (y1-y2)/(x1-x2);
-			auto cal_thru_leak = y2-cal_thru_leak_r*x2;
-			thru = thru - (cal_thru_leak + refl*cal_thru_leak_r);
-
-			// calculate reflection
-			auto newRefl = SOL_compute_reflection(
-						current_props._cal_data[CAL_SHORT][freqIndex],
-						current_props._cal_data[CAL_OPEN][freqIndex],
-						current_props._cal_data[CAL_LOAD][freqIndex],
-						refl);
-
-			// apply thru response correction
-			if(current_props._cal_status & CALSTAT_THRU) {
-				auto refThru = current_props._cal_data[CAL_THRU][freqIndex];
-				auto reflThru = current_props._cal_data[CAL_THRU_REFL][freqIndex];
-				refThru = refThru - (cal_thru_leak + reflThru*cal_thru_leak_r);
-				reflThru = SOL_compute_reflection(
-						current_props._cal_data[CAL_SHORT][freqIndex],
-						current_props._cal_data[CAL_OPEN][freqIndex],
-						current_props._cal_data[CAL_LOAD][freqIndex],
-						reflThru);
-				auto thruGain = SOL_compute_thru_gain(
-						current_props._cal_data[CAL_SHORT][freqIndex],
-						current_props._cal_data[CAL_OPEN][freqIndex],
-						current_props._cal_data[CAL_LOAD][freqIndex],
-						newRefl);
-				
-				auto refThruGain = SOL_compute_thru_gain(
-						current_props._cal_data[CAL_SHORT][freqIndex],
-						current_props._cal_data[CAL_OPEN][freqIndex],
-						current_props._cal_data[CAL_LOAD][freqIndex],
-						reflThru);
-
-				if(cal_status & CALSTAT_ENHANCED_RESPONSE)
-					refThru *= thruGain / refThruGain;
-
-				thru = thru / refThru;
-			}
-
-			refl = newRefl;
-		}
+		#ifdef DT_V2
+		float pair[4]={refl.real(),refl.imag(),thru.real(),thru.imag()};
+		dt_apply_calibration_point(freqIndex,pair);
+		refl=complexf(pair[0],pair[1]);thru=complexf(pair[2],pair[3]);
+		#else
+		if(current_props._cal_status & CALSTAT_APPLY) SOLT_correct(current_props,freqIndex,refl,thru);
+		#endif
 		#ifdef DT_V2
 		if(dt_tx_active){if(dt_tx_ps)thru*=polar(1.f,float(2*M_PI*dt_tx_ps*UIActions::frequencyAt(freqIndex)*1e-12));}
 		else
@@ -1583,7 +1570,7 @@ bool dt_host_collect_blocking(int type) {
 		collectMeasurementState = 0;
 		current_props._cal_status &= ~(1 << type);
 		vnaMeasurement.ecalIntervalPoints = MEASUREMENT_ECAL_INTERVAL;
-		vnaMeasurement.nPeriodsMultiplier = current_props._avg;
+		vnaMeasurement.nPeriodsMultiplier = 1;
 		vnaMeasurement.measurement_mode = (enum MeasurementMode) current_props._measurement_mode;
 	}
 	return dt_collect_done;
@@ -2004,6 +1991,12 @@ namespace UIActions {
 
 	void cal_collect(int type) {
 		current_props._cal_status &= ~(1 << type);
+#ifdef DT_V2
+		// Keep the same per-frequency average count as the DUT; only increase
+		// integration length for standards. Never collect queued DUT data.
+		usbTxQueueRPos=usbTxQueueWPos;
+		dt_tx_reset_stage();
+#endif
 		vnaMeasurement.measurement_mode = MEASURE_MODE_FULL;
 		collectMeasurementCB = [type]() {
 		#if BOARD_REVISION >= 4
@@ -2011,7 +2004,11 @@ namespace UIActions {
 			sys_syscall(5, &args);
 		#else
 			vnaMeasurement.ecalIntervalPoints = MEASUREMENT_ECAL_INTERVAL;
+			#ifdef DT_V2
+			vnaMeasurement.nPeriodsMultiplier = 1;
+			#else
 			vnaMeasurement.nPeriodsMultiplier = current_props._avg;
+			#endif
 		#endif
 			current_props._cal_status |= (1 << type);
 		#ifdef DT_V2
@@ -2034,6 +2031,14 @@ namespace UIActions {
 	}
 	void cal_done(void) {
 		current_props._cal_status |= CALSTAT_APPLY;
+#ifdef DT_V2
+		// Every external standard used a complete internal ECAL sweep. Do not
+		// restart the initial cross-frequency ECAL smoothing on the first DUT.
+		ecalState=ECAL_STATE_DONE;
+		vnaMeasurement.nPeriodsMultiplier=1;
+		usbTxQueueRPos=usbTxQueueWPos;
+		dt_tx_reset_stage();
+#endif
 		vnaMeasurement.measurement_mode = (enum MeasurementMode) current_props._measurement_mode;
 	}
 	void cal_reset(void) {

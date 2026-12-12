@@ -417,10 +417,12 @@ static void dt_tx_apply(void) {
     if(!p || (p->_cal_status&(CALSTAT_APPLY|CALSTAT_THRU|CALSTAT_SOL))!=(CALSTAT_APPLY|CALSTAT_THRU|CALSTAT_SOL)
        || p->_cal_frequency0>U.tx_lo || p->_cal_frequency1<U.tx_hi)continue;
     freq_t s=p->_cal_frequency1-p->_cal_frequency0;
-    if(slot<0||s<span){slot=i;span=s;}
+    if(slot<0||s<span||(s==span&&i==U.tx_slot)){slot=i;span=s;}
   }
   if(slot<0)slot=dt_cal_slot_for(U.tx_lo,U.tx_hi);
   if(slot>=0 && load_properties(slot))slot=-1;
+  if(slot<0)cal_status=0;
+  else U.tx_slot=slot;
   set_sweep_points(U.tx_n);
   set_sweep_frequency(ST_START,U.tx_lo);set_sweep_frequency(ST_STOP,U.tx_hi);
   dt_tx_average(U.tx_avg);dt_tx_delay(U.tx_delay);
@@ -735,7 +737,7 @@ static void dt_build_model(void) {
         M.cb[i]=M.tx_ref?U.tx_reference[j]*0.01f:tx_db(measured[0][j]);
       }
     }
-    dt_set_keys("FORMAT",U.tx_hold?"RUN":"HOLD",dt_tx_cal()?"ER":"CAL","MENU");
+    dt_set_keys("FORMAT",U.tx_hold?"RUN":"HOLD",dt_tx_cal()?((cal_status&CALSTAT_ENHANCED_RESPONSE)?"ER ON":"ER OFF"):"CAL","MENU");
     M.keys[4]="BACK";break;
   }
   case V_CAL_SETUP:
@@ -1192,6 +1194,7 @@ static void dt_cal_begin(uint8_t range) {
     dt_view_range(dt_band, &lo, &hi);
     strcpy(dt_cal_name, dt_bands[dt_band].name);
   }
+  cal_status = 0;
   set_sweep_points(U.cal_tx?U.tx_n:SWEEP_POINTS_MAX);
   set_sweep_frequency(ST_START, lo);
   set_sweep_frequency(ST_STOP, hi);

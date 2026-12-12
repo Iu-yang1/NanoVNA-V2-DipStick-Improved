@@ -55,3 +55,25 @@ inline complexf SOL_compute_thru_gain(complexf sc, complexf oc, complexf load, c
 	return 1.f / (1.f - loopGain);
 }
 
+
+// Shared forward T/R correction. The THRU is a complex reference at the
+// calibration plane, not a display offset. Both response modes must map
+// the measured calibration standard itself to 1 + j0.
+inline void SOLT_correct(const properties_t &p, int i, complexf &refl, complexf &thru) {
+	const auto sc=p._cal_data[CAL_SHORT][i], oc=p._cal_data[CAL_OPEN][i], load=p._cal_data[CAL_LOAD][i];
+	const auto slope=(p._cal_data[CAL_ISOLN_SHORT][i]-p._cal_data[CAL_ISOLN_OPEN][i])/(sc-oc);
+	const auto intercept=p._cal_data[CAL_ISOLN_OPEN][i]-slope*oc;
+	const auto newRefl=SOL_compute_reflection(sc,oc,load,refl);
+	thru-=intercept+slope*refl;
+	if(p._cal_status&CALSTAT_THRU){
+		const auto rawRef=p._cal_data[CAL_THRU_REFL][i];
+		const auto ref=p._cal_data[CAL_THRU][i]-(intercept+slope*rawRef);
+		thru/=ref;
+		if(p._cal_status&CALSTAT_ENHANCED_RESPONSE){
+			const auto es=(sc+oc-2.f*load)/(oc-sc);
+			const auto gammaRef=SOL_compute_reflection(sc,oc,load,rawRef);
+			thru*=(1.f-es*newRefl)/(1.f-es*gammaRef);
+		}
+	}
+	refl=newRefl;
+}

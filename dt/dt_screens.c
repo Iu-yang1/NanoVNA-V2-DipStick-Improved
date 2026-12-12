@@ -1332,8 +1332,15 @@ static void build_tx(const dt_model_t *m) {
   if(m->chart_n>=2)dt_fmt_tx_freq(b,m->mk_f);else strcpy(b,"--");dt_text(14,47,&dt_font_body,T->text,DT_LEFT,dt_strdup(b));
   dt_fmt_uint(b,m->tx_points);dt_text(306,48,&dt_font_small,T->muted,DT_RIGHT,dt_strdup(b));dt_text(269,48,&dt_font_small,T->muted,DT_RIGHT,"POINTS");
   if(m->tx_valid)tx_number(b,m->tx_value,m->tx_unit);else strcpy(b,"--");
-  dt_text(14,70,&dt_font_title,T->strong,DT_LEFT,dt_strdup(b));
-  if(m->tx_dual){tx_number(b,m->tx_other,"dB");dt_text(DT_W-14,72,&dt_font_body,T->good,DT_RIGHT,dt_strdup(b));}
+  if(m->tx_dual){
+    char r[32];if(m->chart_n>=2)tx_number(r,m->tx_other,"dB");else strcpy(r,"--");
+    const dt_font_t *font=&dt_font_big;
+    if(dt_text_width(font,b)>DT_W/2-24||dt_text_width(font,r)>DT_W/2-24)font=&dt_font_body;
+    dt_text(14,65,&dt_font_small,T->trace_color,DT_LEFT,"S21");
+    dt_text(DT_W-14,65,&dt_font_small,T->good,DT_RIGHT,"S11");
+    dt_text(14,81,font,T->trace_color,DT_LEFT,dt_strdup(b));
+    dt_text(DT_W-14,81,font,T->good,DT_RIGHT,dt_strdup(r));
+  }else dt_text(14,70,&dt_font_title,T->trace_color,DT_LEFT,dt_strdup(b));
   float lo=0,hi=0;
   for(int i=0;i<m->chart_n;i++){float a=m->ca[i];if(tx_finite(a)){if(a<lo)lo=a;if(a>hi)hi=a;}if(m->tx_dual||m->tx_ref){a=m->cb[i];if(a<lo)lo=a;if(a>hi)hi=a;}}
   if(m->tx_fmt==TX_DB){lo=10*floorf(lo/10);hi=10*ceilf(hi/10);if(hi-lo<10)lo=hi-10;}
@@ -1348,8 +1355,8 @@ static void build_tx(const dt_model_t *m) {
       int start=0;
       for(int i=0;i<=m->chart_n;i++){
         if(i==m->chart_n||!tx_finite(a[i])||(i>start&&m->tx_fmt==TX_PHASE&&fabsf(a[i]-a[i-1])>180)){
-          if(ch){for(int j=start;j+1<i;j+=6)dt_polyline(dt_pts+2*j,i-j<4?i-j:4,1,T->good);}
-          else if(i-start>=2)dt_polyline(dt_pts+2*start,i-start,2,T->trace_color);
+          if(ch && m->tx_ref){for(int j=start;j+1<i;j+=6)dt_polyline(dt_pts+2*j,i-j<4?i-j:4,1,T->good);}
+          else if(i-start>=2)dt_polyline(dt_pts+2*start,i-start,2,ch?T->good:T->trace_color);
           start=i==m->chart_n||!tx_finite(a[i])?i+1:i;
         }
         if(i<m->chart_n&&tx_finite(a[i])){float v=(a[i]-lo)/(hi-lo);if(v<0)v=0;if(v>1)v=1;dt_pts[2*i]=x+i*(w-1)/(m->chart_n-1);dt_pts[2*i+1]=y+h-1-(int)(v*(h-1));}
