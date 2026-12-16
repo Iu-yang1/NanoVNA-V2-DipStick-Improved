@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Iu-yang1/NanoVNA-DipStick-cn
-          ref: b6ea0cf9765974197b40d2466256c1c26af27800
+          ref: 22257e33f205c1c156d9f2994686fcd5ef017f71
           persist-credentials: false
 
       - name: Install the ARM toolchain
@@ -154,7 +154,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Iu-yang1/NanoVNA-DipStick-cn
-          ref: b6ea0cf9765974197b40d2466256c1c26af27800
+          ref: 22257e33f205c1c156d9f2994686fcd5ef017f71
           persist-credentials: false
       - name: Aislop advisory
         continue-on-error: true
