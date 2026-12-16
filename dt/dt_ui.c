@@ -1652,7 +1652,7 @@ static void dt_open_band(int b) {
     dt_go(V_CAL_SETUP, sel);
   } else {
     dt_select_band(b);
-    dt_go(V_CHECK, 0);
+    U.have=false;dt_go(V_CHECK, 0);
   }
   if (DT_BAND_NUM != b + 1) { DT_SET_BAND(b + 1); dt_save_config(); }   // power up on this band next time
 }

@@ -145,3 +145,6 @@ On another panel size, run `check.py binary.bin binary.elf --no-screens` (the
 reference pictures are the 4" ones) and look at the pictures it names: a
 layout that clips or overlaps shows straight away. It has been run on a
 240 x 320 build of the 3" SAA-2.
+
+### Fork-specific emulator notes
+The upstream stock `check.py` / golden walk and CAL fixture are retained as references, not validated for this customized UI. The fork's CI uses `TXFIXTURE`, `TXDATA`, `TXSOLT`, `STALE`, `EXPECT`, `TAP` and its own language/SOLT regression. `SWEEP` marks a fixture sweep fresh rather than constructing the upstream 14.2 MHz antenna. The target is the 320 × 480 SAA-2N display. See `.github/workflows/bilingual-build.yml`.

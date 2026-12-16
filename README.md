@@ -76,9 +76,7 @@ How it differs from DipStick on the H4:
 | Firmware update | DFU mode | V2 USB bootloader: Settings > Firmware update, or hold the jog in or right at power-on |
 | PC software over USB | NanoVNA-D | V2 protocol (NanoVNA-QT, NanoVNA-Saver); sweeps up to 512 points from the PC |
 
-The measurement itself (sweep, calibration maths) is the V2 firmware's own,
-unchanged. DipStick's analysis (SWR, impedance, dip finding, cable maths) is
-unchanged too. See [doc/PORTING.md](doc/PORTING.md) for exactly what changed.
+This fork retains the V2 hardware architecture but includes its own validated RF acquisition, AGC/ADC/ECAL improvements and S11/S21 calibration. See [the sync notes](docs/upstream-v2-0.8-sync.md) and [the last hardware-accepted release](../../releases/tag/V2-0.6-bilingual.3).
 
 ## Install
 
@@ -99,7 +97,7 @@ firmware, you install it **at your own risk**.
 
 ## Quick start
 
-1. **Main menu > Calibrate > HF all bands.** Attach OPEN, SHORT, LOAD to PORT 1
+1. **Main menu > Calibrate > HF all bands.** Attach OPEN, SHORT, LOAD to PORT 1, then connect THRU between both ports
    as the screen asks. About a minute, once per range.
 2. **Antenna Check > BAND > HF > 20m.** Read the big number.
 3. Move the target frequency with the jog, follow the SHORTEN / LENGTHEN hint,

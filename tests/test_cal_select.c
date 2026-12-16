@@ -10,5 +10,6 @@ int main(void){
  dt_cal_consider(&c,3,0x50f,1,902,928,902,928,3,0);assert(c.slot==2);
  dt_cal_consider(&c,3,0x108,201,902,928,902,928,3,0);assert(c.slot==2);
  dt_cal_consider(&c,3,0x50f,201,902,928,902,928,3,2);assert(c.slot==2);
+ dt_cal_consider(&c,3,0x107,201,902,928,902,928,3,0);assert(c.slot==2);
 }
 

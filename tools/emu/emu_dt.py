@@ -13,6 +13,7 @@ script: comma list of steps: R L C LONG (jog right/left/click/long press),
         NATIVE:en or NATIVE:zh (DFU and all touch calibration screens; no actual reset)
 """
 import os, struct, subprocess, sys
+import elfinfo
 from unicorn import *
 from unicorn.arm_const import *
 from PIL import Image
@@ -29,6 +30,7 @@ for line in subprocess.run(['arm-none-eabi-nm', '-C', elf], capture_output=True,
         syms.setdefault(name, int(p[0], 16))
         syms.setdefault(p[2], int(p[0], 16))
 def S(n): return syms[n]
+layout=elfinfo.Layouts(elf)
 
 FLASH, APP, RAM = 0x08000000, 0x08004000, 0x20000000
 RET = 0x08000100                      # return trap (bootloader area, never executed)
@@ -160,8 +162,8 @@ def tx_fixture():
     state.update(tx_fixture=True,tx_lo=420000000,tx_hi=450000000,tx_fail=False,tx_saves=0)
     tx_fixture_hook('dt_sweep_start',lambda uc,a,s,_:ret(uc,state['tx_lo']))
     tx_fixture_hook('dt_sweep_stop',lambda uc,a,s,_:ret(uc,state['tx_hi']))
-    tx_fixture_hook('dt_cal_start',lambda uc,a,s,_:ret(uc,state['tx_lo']))
-    tx_fixture_hook('dt_cal_stop',lambda uc,a,s,_:ret(uc,state['tx_hi']))
+    tx_fixture_hook('dt_host_cal_lo',lambda uc,a,s,_:ret(uc,state['tx_lo']))
+    tx_fixture_hook('dt_host_cal_hi',lambda uc,a,s,_:ret(uc,state['tx_hi']))
     tx_fixture_hook('dt_cal_points',lambda uc,a,s,_:ret(uc,tx_points()))
     tx_fixture_hook('getFrequencyStep',lambda uc,a,s,_:ret(uc,(state['tx_hi']-state['tx_lo'])//max(1,tx_points()-1)))
     tx_fixture_hook('getFrequency',lambda uc,a,s,_:ret(uc,state['tx_lo']+uc.reg_read(UC_ARM_REG_R0)*((state['tx_hi']-state['tx_lo'])//max(1,tx_points()-1))))
@@ -369,6 +371,35 @@ def raw_for(lx, ly):                    # inverse of read_touch, with the defaul
     px, py = 480 - lx, 320 - ly                                      # build default: FLIP on
     return int(px * cal[2] / 16 + cal[0]), int(py * cal[3] / 16 + cal[1])
 
+def cstr(a, limit=100):
+    return bytes(uc.mem_read(a,limit)).split(b'\0')[0].decode('latin-1') if a else ''
+
+def model_byte(field):
+    return uc.mem_read(S('M')+layout.offset('dt_model_t',field),1)[0]
+
+def title():
+    return cstr(struct.unpack('<I',uc.mem_read(S('M')+layout.offset('dt_model_t','title'),4))[0])
+
+def labels():
+    base=struct.unpack('<I',uc.mem_read(S('prims'),4))[0]
+    n=struct.unpack('<i',uc.mem_read(S('n_prims'),4))[0]
+    size,ts=layout.size('dt_prim_t'),layout.offset('dt_prim_t','u.t.s')
+    offsets=[layout.offset('dt_prim_t',k) for k in 'xywh']
+    out=[]
+    for i in range(n):
+        a=base+i*size
+        if uc.mem_read(a+layout.offset('dt_prim_t','type'),1)[0]!=1:continue
+        x,y,w,h=(struct.unpack('<h',uc.mem_read(a+o,2))[0] for o in offsets)
+        out.append((cstr(struct.unpack('<I',uc.mem_read(a+ts,4))[0]),x,y,w,h))
+    return out
+
+def touch_portrait(x,y):
+    alt=state['madctl'] and state['madctl'][-1]&0x40
+    x,y=(479-y,x) if alt else (y,319-x)
+    state['touch']=raw_for(x,y)
+    call(S('dt_host_push_event(UIHW::UIEvent)'),1|(1<<8))
+    call('dt_host_input')
+
 stack_base=S('_ebss');stack_top=0x2000BF00
 assert stack_base<stack_top
 uc.mem_write(stack_base,b'\xa5'*(stack_top-stack_base))
@@ -424,6 +455,16 @@ for step in script.split(','):
     elif step == 'STALE':
         uc.mem_write(S('dt_sweep_fresh'),b'\x00');call('dt_ui_draw',1)
     elif step == 'FLAG': print('dt_sweep_fresh =',uc.mem_read(S('dt_sweep_fresh'),1)[0])
+    elif step.startswith('EXPECT:'):
+        want=step[7:]
+        assert (str(model_byte('screen'))==want[1:] if want.startswith('#') else title()==want),(step,title(),model_byte('screen'))
+    elif step.startswith('TAP:'):
+        hits=[v for v in labels() if v[0]==step[4:]]
+        assert hits,(step,title(),[v[0] for v in labels()])
+        _,x,y,w,h=hits[0];touch_portrait(x+w//2,y+h//2)
+    elif step=='TITLE': print('title =',repr(title()))
+    elif step.startswith('ASSERT_TX_VALID:'):
+        assert bool(model_byte('tx_valid'))==bool(int(step.split(':')[1])),step
     elif step.startswith(('T:', 'P:')):
         k, x, y = step.split(':')
         x, y = int(x), int(y)

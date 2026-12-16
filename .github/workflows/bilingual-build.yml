@@ -70,6 +70,9 @@ jobs:
           for theme in ('dt','night','day','phosphor','cb'):
               assert (p/(theme+'-en.png')).read_bytes() != (p/(theme+'-zh.png')).read_bytes()
           PY
+      - name: Exercise stale-sweep suppression and label-driven navigation
+        run: |
+          python3 tools/emu/emu_dt.py binary.bin binary.elf s21-screens 'EXPECT:MAIN MENU,TAP:Settings,EXPECT:SETTINGS,LONG,EXPECT:MAIN MENU,TXFIXTURE,TAP:Transmission,TXDATA,ASSERT_VALUE:-0.84,ASSERT_TX_VALID:1,STALE,ASSERT_TX_VALID:0,TXDATA,ASSERT_VALUE:-0.84,ASSERT_TX_VALID:1'
       - name: Exercise unified SOLT from main menu with invalid LOAD retry
         run: |
           python3 tools/emu/emu_dt.py binary.bin binary.elf s21-screens 'TXFIXTURE,P:120:220,C,ASSERT_CAL:0,SHOT:unified-open-en,C,ASSERT_CAL:2,C,ASSERT_CAL:6,TXBAD_SOL,C,ASSERT_CAL:7,ASSERT_TX_SAVE:0,SHOT:unified-invalid-en,LANG:1,SHOT:unified-invalid-zh,C,ASSERT_CAL:7,ASSERT_TX_SAVE:0,SHOT:unified-thru-zh,C,ASSERT_CAL:1295,ASSERT_TX_SAVE:1,SHOT:unified-done-zh'
