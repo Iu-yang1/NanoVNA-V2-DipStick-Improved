@@ -14,78 +14,91 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     env:
-      SOURCE_SHA: 6f6238f2330f304052307baca5387682e23f3eca
-      ACCEPTED_MERGE: d72058074407959fbd8e951f22d860e4df319dfd
-      TAG: V2-0.6-bilingual.3
-      BIN_SHA: 0c843a196c9408bfb45ac28cfc1872c143b5fbec83f279b9cf3f3af8f71e54ab
+      SOURCE_SHA: 7c1154190642ccfa62c63ff00ad4f375e1c7abf4
+      RUN_ID: '49705343686'
+      BUILD_JOB_ID: '153112480571'
+      ARTIFACT_ID: '16956009210'
+      ARTIFACT_DIGEST: sha256:1501cd797c4da829a1b831cf0ea53ee284cd04344c42f7064b692381873a4413
+      TAG: V2-0.8-bilingual.1
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Verify accepted source and successful build
+      - name: Verify release source and successful CI
+        shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-          git merge-base --is-ancestor "$ACCEPTED_MERGE" HEAD
-          test "$(git rev-parse "$ACCEPTED_MERGE^{tree}")" = "$(git rev-parse "$SOURCE_SHA^{tree}")"
+          set -euo pipefail
+          git merge-base --is-ancestor "$SOURCE_SHA" HEAD
           git diff --exit-code "$SOURCE_SHA" HEAD -- . ':!.github/workflows/publish-bilingual.yml'
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/48951005086" --jq .head_sha)" = "$SOURCE_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/150557949153" --jq .conclusion)" = success
-      - name: Download hardware-accepted firmware
-        uses: actions/download-artifact@v4
-        with:
-          name: saa2n-bilingual
-          path: accepted/
-          run-id: 48951005086
-          github-token: ${{ github.token }}
-      - name: Verify and prepare release assets
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA" --jq .commit.verification.verified)" = true
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$BUILD_JOB_ID" > job.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > artifact.json
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          run, job, artifact = [json.loads(Path(p).read_text()) for p in ('run.json','job.json','artifact.json')]
+          assert run['head_sha'] == os.environ['SOURCE_SHA']
+          assert run['head_branch'] == 'main' and run['conclusion'] == 'success'
+          assert job['run_id'] == run['id'] and job['name'] == 'build' and job['conclusion'] == 'success'
+          assert artifact['workflow_run']['id'] == run['id']
+          assert artifact['workflow_run']['head_sha'] == run['head_sha']
+          assert artifact['digest'] == os.environ['ARTIFACT_DIGEST']
+          assert artifact['name'] == 'saa2n-bilingual' and not artifact['expired']
+          PY
+      - name: Download and verify tested firmware archive
+        shell: bash
         run: |
-          test "$(stat -c %s accepted/binary.bin)" -eq 174460
-          echo "$BIN_SHA  accepted/binary.bin" | sha256sum -c -
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > accepted.zip
+          echo "${ARTIFACT_DIGEST#sha256:}  accepted.zip" | sha256sum -c -
+          unzip -q accepted.zip -d accepted
+          test "$(stat -c %s accepted/binary.bin)" -eq 176708
           mkdir release
           cp accepted/binary.bin "release/saa2n-dipstick-$TAG.bin"
           cp accepted/build.log release/build.log
           (cd release && sha256sum *.bin build.log > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          BIN_SHA=$(sha256sum "release/saa2n-dipstick-$TAG.bin" | cut -d' ' -f1)
           cat > release-notes.md <<EOF
-          # SAA-2N V2-0.6 Bilingual 3 — S21 / Unified SOLT
+          # SAA-2N V2-0.8 Bilingual 1 — DT-1.17 upstream sync
 
-          适用于 SAA-2N（HW 2_2，4 英寸 ST7796），基于 V2-0.6 / DT-1.14。本版本为正式迭代，实机用户于 2026-12-12 确认 Candidate 4 校准效果良好并同意发布。
+          适用于 SAA-2N（HW 2_2，4 英寸 ST7796）。同步 ukbodypilot/NanoVNA-V2-DipStick V2-0.8 / DT-1.17（上游 c767720 → 3d4793c，共 20 个提交）。
 
-          ## 更新内容
-          - 新增独立 S21 传输工作台、七种测量格式、S11/S21 双实线及主题配色、双光标、带宽/Q、纹波/抑制度、群时延、电气延时和幅度参考归一化。
-          - 统一 OPEN、SHORT、LOAD、THRU 四步 SOLT (T/R) 校准，同时用于 S11 和 S21；优先完整校准槽，修正频率范围与插值状态。
-          - 修正共享基带复数增益校准、AGC 满量程与 ADC 采样时序、ECAL 数据关联、扫频完整性、S11 三项误差逆变换和增强响应校正。
-          - 保留中英文切换、五种主题、原有校准存储布局和 USB 测量协议；增加 RF 诊断接口及读取脚本。
-          - Flash 174460 B / 180224 B；静态 RAM 45728 B / 49144 B。
+          ## 新增与修复 / Changes
+          - 新增 ADS-B 978/1090 MHz 天线测量预设；支持直接输入天线检测目标频率。
+          - 改进校准槽来源优先级和数据选择；修复短同轴线测量相位混叠。
+          - 修复更改扫频范围后陈旧数据仍参与显示的问题。
+          - 改进触摸校准、数值显示、Windows 刷写工具及模拟器。
+          - 保留中英文运行时切换及持久化、五种主题、独立 S21 工作台、S11/S21 双曲线、统一四步 SOLT，以及既有 ADC/AGC/ECAL 测量内核。
+          - 保留本项目菜单、软键布局、校准交互和原有 USB 测量协议。
 
           ## Verification
-          Host regression and ARM build/UI emulator passed: https://github.com/$GITHUB_REPOSITORY/actions/runs/48951005086
-          Hardware acceptance: the owner reports very good calibration results on Candidate 4 and authorizes release. Individual metrology/USB tests have not all been separately recorded. Aislop Python advisory: 37, 0 errors, 12 warnings; not C/C++ coverage.
-          The BIN is byte-for-byte the accepted candidate, not a new untested rebuild.
-          Firmware source: $SOURCE_SHA
-          Verified merge: $ACCEPTED_MERGE
-          Release tag: $GITHUB_SHA (publication workflow only differs).
+          Host regressions, ARM build and UI emulator passed on merged main.
+          CI: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID
+          PR: https://github.com/$GITHUB_REPOSITORY/pull/4
+          Firmware source and release tag target: $SOURCE_SHA (GitHub verified merge).
+          The released BIN is the unchanged tested CI artifact, not a rebuild.
+          Flash: 176708 / 180224 B (98.05%); static RAM: 45852 / 49144 B (93.30%).
+          Aislop Python-only advisory: score 20, 0 errors, 28 warnings; not C/C++ coverage.
+          Previous firmware had owner hardware acceptance; this upstream iteration has not undergone new physical RF/metrology tests.
           SHA256: $BIN_SHA
 
-          ## Upgrade
-          Download the BIN and use the existing SAA-2N firmware update procedure. App address 0x08004000. Recalibrate once with SOLT after upgrading from older firmware because RF normalization changed. Legacy SOL slots remain readable for reflection only. No S12/S22 or full two-port 12-term calibration. The low-IF gain response and full-range RF metrology remain to be independently characterized.
-          RF diagnostics: https://github.com/$GITHUB_REPOSITORY/blob/$SOURCE_SHA/tools/read_rf_diagnostics.py
-          PR: https://github.com/$GITHUB_REPOSITORY/pull/3
-          Previous release remains available for rollback.
+          ## Upgrade / 升级
+          下载 BIN，沿用 SAA-2N 刷写流程（应用地址 0x08004000）。建议升级后重新进行 OPEN/SHORT/LOAD/THRU SOLT 校准。旧 SOL 槽仅用于反射测量；不支持 S12/S22 或完整双端口 12 项校准。H4 和其他硬件不适用。上一版 V2-0.6-bilingual.3 保留用于回滚。
 
+          Sync notes: https://github.com/$GITHUB_REPOSITORY/blob/$SOURCE_SHA/docs/upstream-v2-0.8-sync.md
           Based on ukbodypilot/NanoVNA-V2-DipStick and HamRadioDude/NanoVNA-DipStick; GPL v3 or later. Noto Sans CJK SC: SIL OFL 1.1.
           EOF
-      - name: Publish new release without altering previous releases
+      - name: Publish and verify release
+        shell: bash
         run: |
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release already exists; verify it rather than overwrite it."
-          else
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             test -z "$(git ls-remote --tags origin "refs/tags/$TAG")"
-            gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --target main --title "SAA-2N V2-0.6 Bilingual 3 — S21 & Unified SOLT" --latest --notes-file release-notes.md
+            gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "SAA-2N V2-0.8 Bilingual 1 — DT-1.17" --latest --notes-file release-notes.md
           fi
-          test "$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)" = "$GITHUB_SHA"
+          test "$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)" = "$SOURCE_SHA"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
           python3 - <<'PY'
           import json, hashlib
