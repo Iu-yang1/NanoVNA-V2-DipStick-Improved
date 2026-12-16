@@ -11,6 +11,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+void dt_ui_landscape(bool on);                 // dt_ui.c: the touch calibration turns the screen with it
 
 // DipStick's settings, kept inside the V2 config_t (saved with config_save).
 // Field names match NanoVNA-D's config so DipStick's code reads unchanged.
@@ -23,6 +24,7 @@ typedef struct {
 // Called by the V2 firmware
 void dt_ui_start(void);
 bool dt_ui_draw(uint16_t redraw);
+extern bool dt_sweep_fresh;      // a completed sweep of what is swept now (DT-1.17): set by main2.cpp, cleared by dt_host_sweep_changed()
 void dt_host_input(void);            // drain queued jog/touch events into DipStick
 
 #ifdef __cplusplus

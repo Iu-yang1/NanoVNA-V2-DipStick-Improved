@@ -55,6 +55,7 @@ char *dt_fmt_uint(char *p, uint32_t v) {
 
 char *dt_fmt_fixed(char *p, float v, int decimals) {
   if (v < 0) { *p++ = '-'; v = -v; }
+  if(!(v<99999.0f))v=99999.0f;
   uint32_t scale = 1;
   for (int i = 0; i < decimals; i++) scale *= 10;
   uint32_t n = (uint32_t)(v * scale + 0.5f);
@@ -424,7 +425,7 @@ static void build_check(const dt_model_t *m) {
   } else row(y, rh, "BAND EDGES", "-", T->text);
   y += rh;
   dt_fmt_freq(b2, m->target);
-  row(y, rh, "TARGET", dt_strdup(b2), T->accent_text); y += rh;
+  {const char *tv=dt_strdup(b2);int tw=dt_text_width(&dt_font_body,tv)+16;dt_frame(DT_W-6-tw,y+3,tw,rh-7,1,T->accent);row(y,rh,"TARGET (TAP TO TYPE)",tv,T->accent_text);y+=rh;}
   // MODE is a sub of TARGET: indented, snaps the target into that band-plan segment
   row_at(y, DT_CHECK_MODE_H, 32, "MODE (TAP OR PUSH)", m->mode ? m->mode : "-", T->accent_text); y += DT_CHECK_MODE_H;
   // Action row: trim hint
@@ -770,8 +771,9 @@ static void build_about(const dt_model_t *m) {
   dt_rect(18, 44, 60, 60, T->accent);
   dt_text(48, 60, &dt_font_big, T->on_accent, DT_CENTER, "DT");
   dt_text(92, 42, &dt_font_title, T->strong, DT_LEFT, "DipStick");
-  dt_text(92, 72, &dt_font_body, T->text, DT_LEFT, "by Dude Tested");
-  dt_text(92, 94, &dt_font_small, T->muted, DT_LEFT, m->version ? m->version : "");
+  dt_text(92,73,&dt_font_smallb,T->accent_text,DT_LEFT,"Community built");
+  dt_text(92,87,&dt_font_body,T->text,DT_LEFT,"by Dude Tested and Friends");
+  dt_text(92,104,&dt_font_small,T->muted,DT_LEFT,m->version?m->version:"");
   int y = 120;
   dt_hline(0, y, DT_W, 1, T->border);
   y += 10;
@@ -976,7 +978,7 @@ int dt_chart_hit(const dt_model_t *m, int x, int y) {
 }
 
 static void build_chart(const dt_model_t *m) {
-  char b1[24], b2[24];
+  char b1[32], b2[32];
   // Marker readout
   int y = DT_STATUS_H, h = 90;
   highlight(y, h, T->accent);

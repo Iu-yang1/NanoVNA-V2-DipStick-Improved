@@ -80,8 +80,8 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 // level down, under Advanced, so new ones never crowd the first screen.
 enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_SAVED, M_CAL, M_SETTINGS, M_ADV, M_TX, M_COUNT };
 enum { A_SWR, A_SMITH, A_RX, A_COAXT, A_COUNT };
-#define DT_VERSION "DT-1.14"      // shown on the About screen (H4 and V2 builds)
-#define DT_FV2_VERSION "V0.14"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
+#define DT_VERSION "DT-1.17"      // shown on the About screen (H4 and V2 builds)
+#define DT_FV2_VERSION "V0.17"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
 #ifdef DT_FV3                     // NanoVNA-F V3: its own version number (the same number is in NANOVNA_F_V2/Makefile)
 #undef DT_FV2_VERSION
@@ -206,7 +206,8 @@ static struct {
   uint8_t tune_step, tune_have;
   int8_t tune_cal;                     // calibration slot covering tune_f, -1 none
   float tune_swr, tune_r, tune_x, tune_best;
-  // frequency keypad (Tune Mode)
+  // frequency keypad (Tune Mode or Antenna Check target)
+  uint8_t kp_target;
   char kp[DT_KP_LEN + 1];
   const char *kp_err;
 } U;
@@ -234,6 +235,7 @@ static bool dt_cal_ok(void) { return (cal_status & (CALSTAT_APPLY|CALSTAT_SOL))=
 // For the status bar: 1 calibrated, 2 a built-in starter (approximate), 0 none
 static int dt_cal_state(void) { return !dt_cal_ok() ? 0 : current_props._reserved == DT_CAL_STARTER ? 2 : 1; }
 // Any calibration made on this unit (not a built-in starter)?
+static int dt_slot_state(int slot){const properties_t *p=slot>=0?get_properties(slot):NULL;return !p||!(p->_cal_status&CALSTAT_APPLY)?0:p->_reserved==DT_CAL_STARTER?2:1;}
 static bool dt_own_cal(void) {
   for (int id = 0; id < SAVEAREA_MAX; id++) {
     const properties_t *p = get_properties(id);
@@ -244,8 +246,9 @@ static bool dt_own_cal(void) {
 
 // Name for a saved slot: preset name if it is one of ours, else "SLOT n"
 static const char *dt_slot_name(int slot) {
-  static char buf[8];
-  if (slot < 0) return NULL;
+  static char name[SAVEAREA_MAX][8];
+  if(slot<0||slot>=SAVEAREA_MAX)return NULL;
+  char *buf=name[slot];
   { const properties_t *p = get_properties(slot);
     if (p && p->_reserved == DT_CAL_STARTER) return "STARTER"; }
   for (int i = 0; i < DT_CAL_PRESETS; i++)
@@ -301,6 +304,10 @@ static void dt_restore_landscape(void) {
 #endif
 }
 
+void dt_ui_landscape(bool on) {
+  if(!U.active)return;
+  if(on)dt_restore_landscape();else {dt_apply_rotation();U.dirty=true;}
+}
 //------------------------------------------------------------------------------
 // Saved results: up to DT_SAVED_MAX records in one flash page, oldest first.
 // Read straight from flash (no RAM copy); every change rewrites the page,
@@ -562,7 +569,7 @@ static void dt_build_model(void) {
     dt_set_keys(DT_KEY_DOWN, ref ? "CLEAR" : "BAND", DT_KEY_UP, M.uncal ? "CAL" : "SAVE");
     M.keys[4] = "MENU";
     if (ref) {
-      static char title[12], lbl[24];
+      static char title[16], lbl[24];
       strcpy(title, "COMPARE #"); dt_fmt_uint(title + 9, ref->seq);
       M.title = title;
       strcpy(lbl, "was "); dt_saved_text(lbl + 4, ref);
@@ -577,7 +584,7 @@ static void dt_build_model(void) {
       M.f_dip = U.res.f_dip; M.bw = U.res.bw_hi - U.res.bw_lo;
       dt_at_freq(M.target, &M.t_swr, &M.t_r, &M.t_x);
       // Stars rate the SWR at the target: that's where you'll operate
-      if ((U.res.flags & DTM_VALID) && !(U.res.flags & DTM_OPEN) && !M.uncal) M.stars = dt_stars(M.t_swr);   // no stars for rough readings
+      if ((U.res.flags & DTM_VALID) && !(U.res.flags & DTM_OPEN) && !M.uncal && M.cal!=2) M.stars = dt_stars(M.t_swr);   // no stars for rough readings
       if (M.band_hi > M.band_lo) { M.swr_edge_lo = dt_swr_at_freq(M.band_lo); M.swr_edge_hi = dt_swr_at_freq(M.band_hi); }
       int n = sweep_points < DT_CURVE_MAX ? sweep_points : DT_CURVE_MAX;
       for (int i = 0; i < n; i++) M.curve[i] = dt_swr_point(i * (sweep_points - 1) / (n - 1));
@@ -838,7 +845,7 @@ static void dt_build_model(void) {
     break;
   case V_TUNE:
     M.screen = DT_SCR_TUNE; M.title = "TUNE";
-    M.cal = U.tune_cal >= 0;
+    M.cal = dt_slot_state(U.tune_cal);
     M.uncal = U.tune_cal < 0;
     for (int b = 0; b < DT_BAND_COUNT; b++)
       if (U.tune_f >= dt_band_lo(b) && U.tune_f <= dt_band_hi(b)) { M.band = dt_bands[b].name; break; }
@@ -847,7 +854,7 @@ static void dt_build_model(void) {
       M.flags = DTM_VALID | (U.tune_swr > 50.0f || U.tune_swr != U.tune_swr ? DTM_OPEN : 0);
       M.swr = U.tune_swr; M.r = U.tune_r; M.x = U.tune_x;
       M.tune_best = U.tune_best;
-      if (!(M.flags & DTM_OPEN) && !M.uncal) M.stars = dt_stars(U.tune_swr);
+      if (!(M.flags & DTM_OPEN) && !M.uncal && M.cal!=2) M.stars = dt_stars(U.tune_swr);
     }
     dt_set_keys("STEP", "\x81", "+", "FREQ");
     M.keys[4] = "MENU";
@@ -968,15 +975,15 @@ static void dt_build_model(void) {
     break;
   }
   case V_KEYPAD:
-    M.screen = DT_SCR_KEYPAD; M.title = "ENTER FREQUENCY";
+    M.screen = DT_SCR_KEYPAD; M.title = U.kp_target?"ENTER TARGET":"ENTER FREQUENCY";
     if(U.tx_key) M.title=tx_extra[U.tx_key==3?0:1];
     if(U.tx_key==1||U.tx_key==2)M.title=tx_menu[U.tx_key-1];
     M.kp_text = U.kp;
     M.kp_err = U.kp_err;
-    dt_set_keys("BACK", "kHz", "MHz", NULL);
+    if(U.kp_target)dt_set_keys("BACK","RESET","kHz","MHz");else dt_set_keys("BACK", "kHz", "MHz", NULL);
     break;
   case V_SAVED: {
-    static char lbl[DT_SAVED_MAX][12];
+    static char lbl[DT_SAVED_MAX][20];
     int n = dt_saved_count();
     M.screen = DT_SCR_LIST; M.title = "SAVED RESULTS";
     for (int i = 0; i < n; i++) {
@@ -1071,8 +1078,10 @@ bool dt_ui_draw(uint16_t redraw) {
       DT_LOG("alive act%d v%d sweeps%u renders%u flushes%u", U.active, U.view, dt_dbg_sweeps, dt_dbg_renders, dt_dbg_flushes); } }
 #endif
   if (!U.active) return false;
-  if (redraw & REDRAW_PLOT) {            // a sweep finished
-    if (U.view==V_TX && U.tx_hold) return true;
+  if((redraw&REDRAW_PLOT)&&U.view==V_TX&&U.tx_hold)return true;
+  if((redraw&REDRAW_PLOT)&&!dt_sweep_fresh){U.have=false;U.tune_have=0;U.dirty=true;}
+  else if (redraw & REDRAW_PLOT) {            // a complete current sweep
+    dt_sweep_fresh=false;
     if (U.view!=V_TX && U.view!=V_TX_MENU && U.view!=V_TX_EXTRA && U.view!=V_TX_ANALYSIS) dt_analyze(&U.res);
     U.have = true;
     if(U.view==V_TX||U.view==V_TX_ANALYSIS)U.dirty=true;
@@ -1583,9 +1592,10 @@ static void dt_cx_use_vf(void) {
   dt_go(V_CABLE, 0);
 }
 
+static void dt_open_check(void);
 static void dt_back(void) {
   switch (U.view) {
-    case V_MENU:      dt_go(V_CHECK, 0); break;
+    case V_MENU:      if(dt_band>=0)dt_open_check();break;
     case V_CHECK:     dt_go(V_MENU, M_CHECK); break;
     case V_MULTI:     dt_go(V_MENU, M_MULTI); break;
     case V_GROUPS:    dt_go(dt_band >= 0 ? V_CHECK : V_MENU, 0); break;
@@ -1602,7 +1612,7 @@ static void dt_back(void) {
     case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
     case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
     case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
-    case V_KEYPAD:    if(U.tx_key){int view=U.tx_key>2?V_TX_EXTRA:V_TX_MENU;U.tx_key=0;dt_go(view,0);}else dt_go(V_TUNE, 0); break;
+    case V_KEYPAD:    if(U.tx_key){int view=U.tx_key>2?V_TX_EXTRA:V_TX_MENU;U.tx_key=0;dt_go(view,0);}else dt_go(U.kp_target?V_CHECK:V_TUNE,0); break;
     case V_CHART:     dt_go(V_ADV, A_SWR + U.chart); break;
     case V_ADV:       dt_go(V_MENU, M_ADV); break;
     case V_CABLE:
@@ -1794,9 +1804,10 @@ static void dt_tune_leave(void) {
 
 // Frequency keypad: digits and one decimal point, then kHz or MHz
 static void dt_kp_open(void) {
-  U.kp[0] = 0; U.kp_err = NULL;
+  U.kp[0] = 0; U.kp_err = NULL; U.kp_target=0;
   dt_go(V_KEYPAD, 0);
 }
+static void dt_kp_open_target(void){U.tx_key=0;U.kp_target=1;U.kp[0]=0;U.kp_err=NULL;dt_go(V_KEYPAD,0);}
 
 static void dt_kp_press(char c) {
   int n = strlen(U.kp);
@@ -1824,6 +1835,7 @@ static freq_t dt_kp_value(uint32_t unit) {
 
 static void dt_kp_enter(uint32_t unit) {
   freq_t f = dt_kp_value(unit);
+  if(U.kp_target){if(!U.kp[0]){U.kp_target=0;dt_go(V_CHECK,0);return;}if(f<frequency0||f>frequency1){U.kp_err="Outside this band's sweep";U.dirty=true;return;}dt_target_freq=f;U.kp_target=0;dt_go(V_CHECK,0);return;}
   if (!U.kp[0]) { if(U.tx_key){int view=U.tx_key>2?V_TX_EXTRA:V_TX_MENU;U.tx_key=0;dt_go(view,0);}else dt_go(V_TUNE, 0); return; }      // nothing typed: back unchanged
   if (f < DT_KP_MIN || f > FREQUENCY_MAX) {
 #ifdef DT_V2
@@ -1850,7 +1862,7 @@ static void dt_kp_enter(uint32_t unit) {
 
 // Wait until nothing touches the screen
 static void dt_touch_wait_up(void) {
-  while (touch_check() != EVT_TOUCH_NONE) chThdSleepMilliseconds(10);
+  for(int t=0;t<200&&touch_check()!=EVT_TOUCH_NONE&&!dt_console_waiting();t++)chThdSleepMilliseconds(10);
 }
 
 static void dt_touch_calibrate(void) {
@@ -1858,9 +1870,7 @@ static void dt_touch_calibrate(void) {
   // routine takes that same tap as its first point and shows only the second
   // (issue #19)
   dt_touch_wait_up();
-  dt_restore_landscape();
   ui_touch_cal_exec();
-  dt_apply_rotation();
   U.dirty = true;
 }
 
@@ -2145,8 +2155,8 @@ static void dt_key(int k) {
     break;
   case V_KEYPAD:
     if (k == 0) dt_back();
-    if (k == 1) dt_kp_enter(1000);
-    if (k == 2) dt_kp_enter(1000000);
+    if(U.kp_target){if(k==1){U.kp_target=0;dt_mode_apply();dt_go(V_CHECK,0);}else if(k==2)dt_kp_enter(1000);else if(k==3)dt_kp_enter(1000000);}
+    else {if(k==1)dt_kp_enter(1000);if(k==2)dt_kp_enter(1000000);}
     break;
   case V_TX_ANALYSIS:
   case V_HELP:
@@ -2225,9 +2235,8 @@ static void dt_touch(int lx, int ly) {
     return;
   }
   if (U.view == V_CHECK && y < DT_STATUS_H + 100) dt_go(V_MENU, M_CHECK);   // tap the SWR to open the menu
-  if (U.view == V_CHECK && y >= DT_CHECK_TARGET_Y && y < DT_CHECK_TARGET_Y + DT_CHECK_ROW_H) {   // tap TARGET: snap to the mode center
-    dt_mode_apply();
-    U.dirty = true;
+  if (U.view == V_CHECK && y >= DT_CHECK_TARGET_Y && y < DT_CHECK_TARGET_Y + DT_CHECK_ROW_H) {   // tap TARGET: type exact frequency
+    dt_kp_open_target();return;
   }
   if (U.view == V_CHECK && y >= DT_CHECK_MODE_Y && y < DT_CHECK_MODE_Y + DT_CHECK_MODE_H) {   // tap MODE: next band-plan segment
     dt_mode_cycle(1);

@@ -16,7 +16,7 @@ support. Everything this port builds on is listed under [Credits](#credits).
 > [here](../../issues) instead. If DipStick is useful to you, thank its author
 > through the links on its About screen.
 
-**Current version: V2-0.6**, based on DipStick **DT-1.14**.
+**Upstream baseline: V2-0.8 / DT-1.17.** The last hardware-accepted release of this fork is V2-0.6-bilingual.3.
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 | Main menu | Bands | Calibrate | Calibration wizard |
@@ -29,7 +29,9 @@ What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 The screenshots above come from this firmware running in the emulator
 (`tools/emu/emu_dt.py`). A main menu captured from a real SAA-2N over USB
-is [here](doc/img/real-unit-main-menu.png) (V2-0.6). The measurement screens
+is [here](doc/img/real-unit-main-menu.png) (V2-0.8), and so is
+[Cable Check on a 10 ft RG-58 cable](doc/img/real-unit-cable-check.png), far end
+open: it reads 9.97 ft. The measurement screens
 (Antenna Check, charts, Tune Mode) look exactly as they do in
 [DipStick's own screenshots](https://github.com/HamRadioDude/NanoVNA-DipStick#readme).
 
@@ -39,26 +41,26 @@ is [here](doc/img/real-unit-main-menu.png) (V2-0.6). The measurement screens
 |---|---|
 | **Tested on** | Zeenko SAA-2N (shows HW 2_2): GD32F303 MCU, 4" 480 x 320 ST7796 screen, resistive touch, 3-way jog lever |
 | **Should work on** | Other 4" NanoVNA V2_2 boards with the ST7796 screen (if the picture is upside down, change Settings > Screen) |
-| **Not for** | 2.8" V2 units (the screen is too small for DipStick's 320 x 480 layout), the 3" SAA-2 with SMA connectors (different screen: it stays white; flash its own firmware to go back), NanoVNA-F V2 (DipStick has [its own builds](https://github.com/HamRadioDude/NanoVNA-DipStick/releases) for it), NanoVNA V2 Plus4 / Plus4 Pro (different board), NanoVNA-H / H4 (use [DipStick](https://github.com/HamRadioDude/NanoVNA-DipStick) itself) |
+| **Not for** | 2.8" V2 units (the screen is too small for DipStick's 320 x 480 layout), the 3" SAA-2 with SMA connectors (different screen: it stays white; flash its own firmware to go back. AllanRichardson has an [experimental version for it](https://github.com/AllanRichardson/NanoVNA-V2-DipStick/releases), not tested here), V2_2 units with a 3.4" screen (also white with this build; [one owner reports](https://github.com/ukbodypilot/NanoVNA-V2-DipStick/issues/9) that AllanRichardson's version works), NanoVNA-F V2 (DipStick has [its own builds](https://github.com/HamRadioDude/NanoVNA-DipStick/releases) for it), NanoVNA V2 Plus4 / Plus4 Pro (different board), NanoVNA-H / H4 (use [DipStick](https://github.com/HamRadioDude/NanoVNA-DipStick) itself) |
 
 ## What you get
 
-Everything in DipStick DT-1.14 that the V2_2's hardware can do:
+DipStick features with the fork's bilingual UI and unified S11/S21 calibration. The established fork menu and soft-key layout are retained.
 
-- **Calibration wizard**: OPEN, SHORT, LOAD on PORT 1, with a check that
+- **Calibration wizard**: OPEN, SHORT, LOAD on PORT 1, followed by THRU for S11/S21, with a check that
   catches the wrong part. Saved by range: **HF all bands** (1.5–31 MHz),
   **VHF/UHF** (45–475 MHz), **LoRa/33cm** (800–1000 MHz), the new
   **1 to 3 GHz** (23 cm, 2.4 GHz), or one band.
 - **Antenna Check**: big SWR at your target frequency, best SWR and where it
   is, impedance, 2:1 bandwidth, a lengthen / shorten hint. MODE (CW, digital,
-  SSB, AM, FM) puts the target in the middle of that part of the band plan.
+  SSB, AM, FM) puts the target in the middle of that part of the band plan, or
+  tap TARGET to type an exact frequency.
 - **Band presets** from 160 m to 23 cm, LoRa 433/868/915, Airband, MURS,
-  Marine, GMRS/FRS and CB, with band edges and MODE targets for your ITU
+  Marine, GMRS/FRS, CB and ADS-B (978 and 1090 MHz), with band edges and MODE targets for your ITU
   region (Settings > ITU region; Region 2, the Americas, by default).
-- **Multi-band scan, Tune Mode, Cable Check, Saved Results**, help pages,
-  themes, 75 Ω reference.
-- **Advanced** (last on the main menu): the SWR, Smith and R + jX charts and
-  Coax Test. Hold the push in one of them to go back to Advanced, and again
+- **Multi-band scan, Tune Mode, Cable Check, Saved Results**, help
+  pages, themes, 75 Ω reference.
+- **Advanced** (on the main menu): the SWR, Smith and R + jX charts and Coax Test. Hold the push in one of them to go back to Advanced, and again
   for the main menu.
 
 How it differs from DipStick on the H4:
@@ -114,12 +116,13 @@ The V2_2's jog is a 3-way lever.
 | | Push either way | Press in | Hold in |
 |---|---|---|---|
 | Lists | move selection | open | back |
-| Antenna Check | move target frequency | main menu | main menu |
+| Antenna Check | move target frequency | next MODE | main menu |
 | Tune Mode | move frequency | next step size | main menu |
-| Charts | move marker | next chart | Advanced menu |
+| Charts | move marker | next chart | the menu you opened it from |
 
 Hold the lever over to keep moving. Everything also works by touch: the soft
-keys along the bottom, list rows, and a tap on a title with a **?** for help.
+keys along the bottom list rows,
+and a tap on a title with a **?** for help.
 If the lever moves the selection the wrong way, change Settings > Jog
 direction.
 
@@ -140,7 +143,7 @@ the PC emulator that renders every screen from the real firmware image:
 
 | File | What it does |
 |---|---|
-| `dt/dt_ui.c`, `dt/dt_analyzer.c` | DipStick's interface and analysis, from DT-1.14; V2 changes marked `DT_V2` |
+| `dt/dt_ui.c`, `dt/dt_analyzer.c` | DipStick's interface and analysis, from DT-1.17; V2 changes marked `DT_V2` |
 | `dt/dt_screens.c`, `dt/dt_gfx.c`, `dt/dt_fonts.c`, `dt/dt_qr.c` | DipStick's screen drawing, renderer, fonts and QR codes, unchanged |
 | `dt/dt_host.h` | What DipStick's C code sees of the V2 firmware |
 | `dt/dt_core.c` | Builds `dt_ui.c` and `dt_analyzer.c` as one unit, plus the input bridge |

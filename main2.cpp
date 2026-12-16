@@ -140,6 +140,8 @@ static small_function<void()> collectMeasurementCB;
 // DipStick: blocking calibration and sweeps, and its own input path (dt/dt_host.cpp)
 static volatile bool dt_collect_done;
 static bool dt_saw_sweep_start;
+extern "C" bool dt_sweep_fresh;
+bool dt_sweep_fresh;
 static bool dt_tx_active, dt_tx_held;
 extern "C" void dt_tx_reset_stage(void);
 extern "C" bool dt_tx_stage_pair(int,int,const float*,const float*);
@@ -1769,13 +1771,15 @@ bool dt_host_collect_blocking(int type,bool transmission) {
 	return dt_collect_done;
 }
 // Wait for one whole sweep that started after the call (at most 10 s)
+void dt_host_sweep_changed() {
+	usbTxQueueRPos=usbTxQueueWPos;dt_tx_reset_stage();dt_saw_sweep_start=false;dt_sweep_fresh=false;
+}
 bool dt_host_sweep_blocking() {
-	dt_tx_reset_stage();usbTxQueueRPos = usbTxQueueWPos;
-	dt_saw_sweep_start = false;
+	dt_host_sweep_changed();
 	uint32_t t0 = systemTimeCounter;
 	while((systemTimeCounter - t0) < 10000000) {
 		cmdInputFIFO.drain();
-		if(processDataPoint() && dt_saw_sweep_start)return true;
+		if(processDataPoint() && dt_saw_sweep_start){dt_sweep_fresh=true;return true;}
 		dt_run_one_event();
 	}
 	return false;
@@ -2064,8 +2068,10 @@ int main(void) {
 #ifdef DT_V2
 		// DipStick: analyse and redraw after each sweep, then its input, then events
 		if(dt_tx_active && dt_tx_held)usbTxQueueRPos=usbTxQueueWPos;
-		else if(processDataPoint())
-			dt_ui_draw(0x01);         // REDRAW_PLOT
+		else if(processDataPoint()) {
+			dt_sweep_fresh=dt_saw_sweep_start;
+			dt_ui_draw(0x01);
+		}         // REDRAW_PLOT
 		dt_host_input();
 		dt_run_one_event();
 		continue;

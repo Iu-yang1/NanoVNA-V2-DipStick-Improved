@@ -7,19 +7,17 @@ Stops when the PC reaches board::boardInit() (normal boot) or the code writes
 SYSRESETREQ to AIRCR (rescue reset). Usage: emu_boot.py image.bin elf [pressed...]
 pressed: none | center | right | left
 """
-import struct, subprocess, sys
+import struct, sys
+import elfinfo
 from unicorn import *
 from unicorn.arm_const import *
 
 img, elf, pressed = sys.argv[1], sys.argv[2], (sys.argv[3] if len(sys.argv) > 3 else 'none')
-syms = {}
-for line in subprocess.run(['arm-none-eabi-nm', '-C', elf], capture_output=True, text=True).stdout.splitlines():
-    p = line.split(' ', 2)
-    if len(p) == 3: syms[p[2]] = int(p[0], 16)
+syms = elfinfo.symbols(elf)
 BOARDINIT = syms['board::boardInit()']
 PINS = {'left': 11, 'center': 12, 'right': 13}
 
-FLASH, APP, RAM = 0x08000000, 0x08004000, 0x20000000
+FLASH, APP, RAM = 0x08000000, syms['vector_table'], 0x20000000   # app: 0x08004000, Plus4 0x08008000
 GPIOB = 0x40010C00
 AIRCR = 0xE000ED0C
 MAGIC_ADDR, MAGIC = RAM + 48 * 1024 - 4, 0xDEADBABE

@@ -41,8 +41,37 @@ Gotchas found on the way:
 on a PC. Set it up once:
 
 ```
-python3 -m venv emu && emu/bin/pip install unicorn pillow
+python3 -m venv emu && emu/bin/pip install unicorn pillow pyelftools
 ```
+
+It also needs `arm-none-eabi-nm` (from the ARM toolchain) on the PATH. The
+scripts read the firmware's symbols and, from the debug info the build writes,
+its structure layouts (`elfinfo.py`), so they follow the code when it changes:
+a renamed function or field stops a script with an error naming it, instead of
+a wrong result.
+
+**`check.py`** runs everything below on one image and prints `ALL PASSED`
+or what failed (exit status 1). Run it before flashing a new build:
+
+```
+emu/bin/python tools/emu/check.py binary.bin binary.elf
+```
+
+It takes under a minute. For the SAA-2N it walks a fixed tour of the screens,
+checking at every step that it reached the screen it meant to, and compares each, pixel for pixel, with the fingerprints in
+`tools/emu/golden-saa2n.txt`; it also checks start-up keys, the bootloader,
+touch calibration and, from DT-1.17, that a band change never shows the old
+band's sweep. For a Plus4 image it runs `emu_plus4.py` and compares with
+`golden-plus4.txt`. The pictures it took are kept in a temporary folder
+named in its first line.
+
+When a change is meant to change what is drawn (a DipStick update, say),
+look at those pictures, then record them as the new reference with
+`check.py binary.bin binary.elf --update` and commit the golden file with
+the change. A change that should not touch the screens, such as building for
+size, must pass without `--update`.
+`--no-screens` runs everything except the pixel comparison, for automatic
+builds where screen changes are expected.
 
 **`emu_dt.py`** runs DipStick's interface from `binary.bin`: the startup
 code, the C++ constructors, then `dt_ui_start()` and the input path, with
@@ -50,12 +79,28 @@ scripted jog presses and taps. Only hardware-facing functions are replaced
 (the LCD strip writes are captured into a framebuffer). It saves PNGs:
 
 ```
-emu/bin/python tools/emu/emu_dt.py binary.bin binary.elf out "SHOT:menu,C,SHOT:bands,P:150:463,SHOT:back"
+emu/bin/python tools/emu/emu_dt.py binary.bin binary.elf out "SHOT:menu,TAP:Settings,EXPECT:SETTINGS,SHOT:settings"
 ```
 
-Steps: `R` / `L` jog, `C` press, `LONG` hold in, `P:x:y` tap at portrait
-pixel x,y, `T:x:y` tap at landscape x,y, `SWEEP` a sweep finished,
-`SHOT:name` save `out/name.png`. It stops with an error if the code faults or
+Steps: `R` / `L` jog, `C` press, `LONG` hold in, `SHOT:name` save
+`out/name.png`. `TAP:label` taps the middle of a text where the firmware drew
+it (read from DipStick's display list), so it works whatever the panel size.
+`EXPECT:title` stops with an error unless the screen's title is `title`, and
+`EXPECT:#n` does the same for the screen number (`DT_SCR_*` in
+`dt_screens.h`); `TITLE` prints the title. `P:x:y` and `T:x:y` tap at a
+portrait or landscape pixel.
+For measurements: `CAL` puts a saved HF ALL calibration (1.5 to 31 MHz) in
+place, checked by the firmware's own `get_properties()`; `SWEEP` fills in a
+sweep of an antenna dipping at 14.2 MHz over whatever range DipStick last set,
+and marks it as a completed sweep of that range; `STALE` redraws without
+marking it, as a sweep left over from the previous range would; `FLAG`
+prints `dt_sweep_fresh`. For example, Antenna Check on 20 m:
+
+```
+emu/bin/python tools/emu/emu_dt.py binary.bin binary.elf out "CAL,TAP:Antenna Check,C,R,R,R,R,R,C,SWEEP,SHOT:20m"
+```
+
+ It stops with an error if the code faults or
 never returns. The screenshots in the README come from it.
 
 **`emu_boot.py`** runs the image from reset with a simulated jog, and checks
@@ -78,4 +123,25 @@ emu/bin/python tools/emu/emu_touchcal.py binary.bin binary.elf
 the image in flash and checks that it starts the image, or stays in the
 bootloader when the magic is set.
 
-Run all four before flashing a new build.
+**`emu_plus4.py`** (Plus4 builds, from the `plus4` branch) runs the whole
+image from reset, through the real main loop, with a stand-in for NanoRFE's
+closed measurement code that sends sweeps of a simulated antenna through a
+simulated, imperfect test port. Scripted jog presses go through the real
+calibration wizard and analysis, and every wait for a full sweep is checked.
+It says nothing about the real hardware or NanoRFE's real code:
+
+```
+emu/bin/python tools/emu/emu_plus4.py binary.bin binary.elf out "WAIT:300,C,WAIT:200,SHOT:menu"
+```
+
+Steps: `R` `L` `C` `LONG` jog, `WAIT:ms` let simulated time pass,
+`DUT:ant|open` what is on PORT 1, `REBOOT`, `SHOT:name`.
+
+**Porting to another screen or board?** These scripts are a quick way to see
+your screens without hardware. Nothing in them assumes the 4" panel: the
+panel size is what the firmware draws first, the touch calibration's crosses
+and simulated panel follow it, and the walk in `check.py` taps texts by name.
+On another panel size, run `check.py binary.bin binary.elf --no-screens` (the
+reference pictures are the 4" ones) and look at the pictures it names: a
+layout that clips or overlaps shows straight away. It has been run on a
+240 x 320 build of the 3" SAA-2.

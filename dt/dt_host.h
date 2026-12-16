@@ -118,13 +118,13 @@ extern struct dt_current_props { uint8_t _reserved; } dt_cp;
 // Current sweep, and the range/points of the calibration in use (read-only)
 freq_t dt_sweep_start(void);
 freq_t dt_sweep_stop(void);
-freq_t dt_cal_start(void);
-freq_t dt_cal_stop(void);
+freq_t dt_host_cal_lo(void);
+freq_t dt_host_cal_hi(void);
 int    dt_cal_points(void);
 #define frequency0       dt_sweep_start()
 #define frequency1       dt_sweep_stop()
-#define cal_frequency0   dt_cal_start()
-#define cal_frequency1   dt_cal_stop()
+#define cal_frequency0   dt_host_cal_lo()
+#define cal_frequency1   dt_host_cal_hi()
 #define cal_sweep_points dt_cal_points()
 
 const properties_t *get_properties(int id);   // NULL if the slot is empty or bad
@@ -199,6 +199,7 @@ int  touch_check(void);
 #define ui_mode_normal dt_ui_mode_normal
 void touch_position(int *x, int *y);           // landscape pixels, calibrated
 void ui_touch_cal_exec(void);
+bool dt_console_waiting(void);                 // a USB command waits for the screen: never, on the V2
 void ui_mode_normal(void);
 void ui_enter_dfu(void);                       // warm reset into the bootloader
 
@@ -217,11 +218,11 @@ typedef struct {
   freq_t lo, hi;
   const char *name;
 } dt_band_t;
-#define DT_BAND_COUNT     24
+#define DT_BAND_COUNT     26   // with ADS-B 978 and 1090, as in nanovna.h for DT_V2
 #define DT_BAND_HF_FIRST    0   // 160m .. 10m
 #define DT_BAND_VU_FIRST   10   // 6m, 2m, 1.25m, 70cm, 33cm, 23cm
 #define DT_BAND_LORA_FIRST 16   // LoRa 433 / 868 / 915
-#define DT_BAND_SVC_FIRST  19   // Airband, MURS, Marine, GMRS/FRS, CB
+#define DT_BAND_SVC_FIRST  19   // Airband, MURS, Marine, GMRS/FRS, CB, ADS-B 978 / 1090
 // Antenna Check operating mode: TARGET snaps to the midpoint of that
 // mode's IARU segment for the current band and ITU region.
 enum {

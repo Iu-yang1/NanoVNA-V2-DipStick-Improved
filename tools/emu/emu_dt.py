@@ -208,6 +208,7 @@ def tx_data(extra_db=0):
         uc.mem_write(RAM+0xF100,struct.pack('<4f',*refl[i*2:i*2+2],*trans[i*2:i*2+2]))
         ready=call('dt_tx_stage_pair',i,n,RAM+0xF100,RAM+0xF108)
         assert bool(ready)==(i==n-1),(i,ready)
+    uc.mem_write(S('dt_sweep_fresh'),b'\x01')
     call('dt_ui_draw',1)
 
 def tx_solt_fixture(enhanced, is_thru):
@@ -234,6 +235,7 @@ def tx_solt_fixture(enhanced, is_thru):
         assert abs(complex(*v[:2])-g)<3e-5 and abs(complex(*v[2:])-expected)<3e-5,(enhanced,is_thru,v,expected)
         ready=call('dt_tx_stage_pair',i,n,RAM+0xF100,RAM+0xF108)
         assert bool(ready)==(i==n-1)
+    uc.mem_write(S('dt_sweep_fresh'),b'\x01')
     call('dt_ui_draw',1)
 
 def tx_gap():
@@ -417,7 +419,11 @@ for step in script.split(','):
     elif step == 'ASSERT_GFX': assert struct.unpack('<i',uc.mem_read(S('overflow'),4))[0]==0,step
     elif step.startswith('NATIVE:'): native_screens(step.split(':')[1])
     elif step.startswith('SHOT:'): shot(step[5:])
-    elif step == 'SWEEP': call('dt_ui_draw', 1)
+    elif step == 'SWEEP':
+        uc.mem_write(S('dt_sweep_fresh'),b'\x01');call('dt_ui_draw',1)
+    elif step == 'STALE':
+        uc.mem_write(S('dt_sweep_fresh'),b'\x00');call('dt_ui_draw',1)
+    elif step == 'FLAG': print('dt_sweep_fresh =',uc.mem_read(S('dt_sweep_fresh'),1)[0])
     elif step.startswith(('T:', 'P:')):
         k, x, y = step.split(':')
         x, y = int(x), int(y)
