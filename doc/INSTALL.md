@@ -2,17 +2,17 @@
 
 ## Before you start
 
-- **What you lose:** your saved calibrations and the touch calibration. That
-  is everything a V2_2 stores. There is no factory data in the flash, so
-  nothing needs backing up: you recalibrate with the kit that came with the
-  unit (about a minute per range).
+- **What you lose:** your saved calibrations and the touch calibration. We
+  found no separate factory calibration in Zeenko's firmware. If your unit came
+  with one already saved in a slot, flashing erases it too. Either way, you
+  recalibrate with the kit that came with the unit (about a minute per range).
 - **Your way back:** keep a copy of your unit's factory firmware. For the
   SAA-2N, Zeenko publishes it on [zeenko.tech](https://zeenko.tech/); flash it
   the same way as below to go back.
 - **You need:** a USB cable, Python 3 with `pyserial` (`pip install pyserial`),
   and `bootload_firmware.py` from this repository. Tested from Linux; macOS
-  should work the same. On Windows the script needs a small change (it uses
-  the Unix-only `tty` module), or use another V2 flashing tool.
+  should work the same. On Windows NanoVNA-QT is the easier way, with no Python
+  needed: see [On Windows](#on-windows) below.
 
 ## 1. Put the unit in its bootloader
 
@@ -30,7 +30,9 @@ overwrites it.
 **SAA-2N note:** the usual V2 trick, holding the jog **left** while switching
 on, does start the bootloader, but on the SAA-2N we tested the bootloader then
 fails to connect over USB (Linux: `device descriptor read/64, error -32`;
-Windows: "Device Descriptor Request Failed"). Starting it from a running
+Windows: "Device Descriptor Request Failed"). It depends on the unit: on
+another SAA-2N, bought in 2020, it connects every time
+([issue #9](https://github.com/ukbodypilot/NanoVNA-V2-DipStick/issues/9)), so it is worth a try. Starting it from a running
 firmware works every time, which is why this firmware adds the jog in/right
 power-on path and the USB command above.
 
@@ -56,11 +58,37 @@ python3 bootload_firmware.py -s /dev/ttyACM0 -f saa2n-dipstick-V2-x.y.bin      #
 (`/dev/ttyACM0` on Linux, `/dev/cu.usbmodem…` on macOS.) It prints a row of
 dots, then `Resetting`, and the unit starts DipStick.
 
+### On Windows
+
+The easiest way is NanoVNA-QT. These steps are from Gozdila (YO9YUL),
+who flashed V2-0.7 with NanoVNA-QT v1.2 on Windows 11
+([issue #9](https://github.com/ukbodypilot/NanoVNA-V2-DipStick/issues/9)); we have not tried them ourselves.
+
+1. Put the unit in its bootloader, as in step 1 above.
+2. Open Device Manager > Ports (COM & LPT) and note which COM port the unit is
+   on. Windows' built-in driver is enough.
+3. In NanoVNA-QT pick exactly that port, then Device > Update firmware, and
+   choose the `.bin` file you downloaded.
+
+Another program that works is
+[NanoVNA-App](https://nanovna.com/?page_id=141) by OneOfEleven: martinrath77
+flashed an SAA-2N with it in about two minutes
+([issue #9](https://github.com/ukbodypilot/NanoVNA-V2-DipStick/issues/9)). We
+haven't tried it ourselves, so we have no steps for it here.
+
+`bootload_firmware.py` should run on Windows too, with a fix from miertink. Get
+the current copy from this repository (older ones stop with an error about
+`termios` or `tty`), and give it your COM port: `-s COM5`, for example. We have
+no Windows test of our own yet.
+
+### While it flashes
+
 **Don't switch the unit off while it flashes.** If only the USB connection
 drops, the unit should still be in the bootloader: plug back in and run the
 same command again. If the power goes off partway, the half-written image may not
-start, and on the SAA-2N the jog-left power-on bootloader can't connect over
-USB (see above), so recovery would then need an SWD programmer. The jog
+start. Then try the jog-left power-on bootloader: it connects over USB on some
+SAA-2N units but not on others (see above). Where it doesn't, recovery needs an
+SWD programmer. The jog
 in/right rescue lives inside the firmware image, so it only helps once a
 complete image is on the unit.
 

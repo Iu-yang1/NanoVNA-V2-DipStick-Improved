@@ -1,0 +1,7 @@
+# Upstream V2-0.8 / DT-1.17 sync
+
+Direct upstream: ukbodypilot/NanoVNA-V2-DipStick at 3d4793c0f96c50d0efd65608650158ca098d2ba3; merge base c767720cb85342f457202679d629b269d991e107. Preserve the hardware-accepted SAA-2N bilingual.3 RF kernel, unified SOLT, S21 UI, language persistence and flash layout. H4 is not in scope.
+
+Integrated: upstream documents, Windows flashing, ADS-B presets, calibration origin ranking (alongside SOLT quality), safe cable phase alias fallback, sweep freshness/queue reset, touch calibration rotation and bounded touch wait, target keypad, slot label buffers and numeric bounds. Upstream emulator tooling is imported, but the fork's ARM regression fixture remains authoritative: the upstream golden images and full stock-navigation check are not valid for this fork. The existing menu placement, soft-key order, four-step calibration warnings and star ratings intentionally remain fork-specific. Upstream's redesigned menu and key order and additional band-slot confirmation are not adopted in this sync; no claim of pixel-identical upstream UI. No new release.
+
+SAA-2N slot headers do not persist an origin marker (the existing host adapter reports zero), so origin ranking only distinguishes platforms with that metadata; complete SOLT remains first priority on SAA-2N. `TAP` / `EXPECT` are adapted to the fork's ARM fixture; stock `CAL` and golden navigation are reference-only.

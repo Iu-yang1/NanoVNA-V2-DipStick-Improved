@@ -75,7 +75,7 @@ typedef struct {
   // keys along the bottom (up to 5, last one is the main action); NULL = unused.
   // DT_KEY_DOWN / DT_KEY_UP draw as a triangle instead of text.
   const char *keys[5];
-  uint8_t key_wide_last;       // 1: last key takes double width (3 keys)
+  uint8_t key_wide_last;       // 1: the main action (last in keys[]) takes double width
   // antenna check
   uint8_t flags;
   float swr, r, x, swr_edge_lo, swr_edge_hi;   // swr: best (at the dip); r, x: at the dip
@@ -157,7 +157,11 @@ void dt_screen_build(const dt_model_t *m);
 
 // Layout constants shared with touch handling
 #define DT_STATUS_H   22
+#ifdef DT_FV2
+#define DT_KEYS_Y     468                            // taller keys (64 against 36) and 24 more lines for lists, notes and help
+#else
 #define DT_KEYS_Y     444
+#endif
 #define DT_KEYS_H     (DT_H - DT_KEYS_Y)
 #define DT_MENU_ROW_H 36
 #define DT_CHECK_ROW_H    29                              // Antenna Check detail rows
