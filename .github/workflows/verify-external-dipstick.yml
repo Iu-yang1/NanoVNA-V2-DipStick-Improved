@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Iu-yang1/NanoVNA-DipStick-cn
-          ref: dd68fc527f3083684867ffd232501c600388a7f5
+          ref: b3d7b6acd847daff45af0ecba497b8bbb24a90d1
           persist-credentials: false
       - name: Numerical regressions
         run: |
@@ -57,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Iu-yang1/NanoVNA-DipStick-cn
-          ref: dd68fc527f3083684867ffd232501c600388a7f5
+          ref: b3d7b6acd847daff45af0ecba497b8bbb24a90d1
           persist-credentials: false
       - run: sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update && sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
       - name: H4 build and memory
@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Iu-yang1/NanoVNA-DipStick-cn
-          ref: dd68fc527f3083684867ffd232501c600388a7f5
+          ref: b3d7b6acd847daff45af0ecba497b8bbb24a90d1
           persist-credentials: false
       - name: Aislop tooling advisory
         continue-on-error: true
