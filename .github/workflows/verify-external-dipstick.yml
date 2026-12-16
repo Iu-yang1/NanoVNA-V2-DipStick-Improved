@@ -1,0 +1,69 @@
+name: Verify external DipStick development snapshot
+on:
+  push:
+    branches: [ci/verify-external-dipstick]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Iu-yang1/NanoVNA-DipStick-cn
+          ref: e988dafbf6d5d7cd160ac36b98e93991fc6bb484
+          persist-credentials: false
+      - run: |
+          set -eux
+          test "$(git rev-parse HEAD)" = "e988dafbf6d5d7cd160ac36b98e93991fc6bb484"
+          bash tools/host_tests.sh
+          for opt in -fno-fast-math -ffast-math; do
+            for name in h4_solt h4_transmission h4_solt_storage; do
+              gcc -std=c11 -O2 "$opt" -Wall -Wextra -Werror "tools/test_$name.c" -lm -o "/tmp/test_$name"
+              "/tmp/test_$name"
+            done
+          done
+      - name: Native storage and simulator regression
+        working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          set -euxo pipefail
+          gcc -O1 -w -DNANOVNA_F303 -DDT_H4_SOLT -Istub -I../.. -I../../vna_modules -o storage_test_h4 storage_test.c -lm
+          ./storage_test_h4
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -I../.. -I../../vna_modules -o dt_sim dt_sim.c ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
+          mkdir -p out
+          ./dt_sim --check h4_golden.txt | tee sim.log
+          grep -q "ALL PASSED" sim.log
+  arm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Iu-yang1/NanoVNA-DipStick-cn
+          ref: e988dafbf6d5d7cd160ac36b98e93991fc6bb484
+          persist-credentials: false
+      - name: Install compiler
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+      - name: H4 compile and memory limit
+        run: |
+          set -o pipefail
+          make -j"$(nproc)" TARGET=F303 2>&1 | tee h4-build.log
+          arm-none-eabi-size build/H4.elf
+          heap=$(grep -oP '0x[0-9a-f]+(?=\s+__heap_base__ = )' build/H4.map | head -1)
+          test -n "$heap"
+          ram=$((heap-0x20000000))
+          bin=$(stat -c %s build/H4.bin)
+          echo "Flash: $bin / 186368; fixed RAM: $ram / 32768"
+          test "$bin" -le 186368 && test "$ram" -le 32768
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: external-h4-build
+          path: |
+            h4-build.log
+            build/H4.bin
+            build/H4.elf
+            build/H4.map
