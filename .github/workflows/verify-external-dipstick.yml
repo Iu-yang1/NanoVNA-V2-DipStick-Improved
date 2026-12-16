@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Iu-yang1/NanoVNA-DipStick-cn
-          ref: 8ed7518113c40af71a5ba4cc39df6f6a762ffa04
+          ref: 3dd3bb0799cf1c0d590f21cb5704c8cfad786603
           persist-credentials: false
       - run: sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update && sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
       - name: Build split H4
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Iu-yang1/NanoVNA-DipStick-cn
-          ref: 8ed7518113c40af71a5ba4cc39df6f6a762ffa04
+          ref: 3dd3bb0799cf1c0d590f21cb5704c8cfad786603
           persist-credentials: false
       - run: |
           set -euxo pipefail
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Iu-yang1/NanoVNA-DipStick-cn
-          ref: 8ed7518113c40af71a5ba4cc39df6f6a762ffa04
+          ref: 3dd3bb0799cf1c0d590f21cb5704c8cfad786603
           persist-credentials: false
       - run: |
           set -euxo pipefail
