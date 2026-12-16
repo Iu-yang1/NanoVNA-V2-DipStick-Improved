@@ -1,99 +1,161 @@
-name: External H4 development verification
+name: External DT-2.0 upstream baseline verification
 on:
   push:
     branches: [ci/verify-external-dipstick]
 permissions:
   contents: read
 jobs:
-  host:
+  build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           repository: Iu-yang1/NanoVNA-DipStick-cn
-          ref: ba735f11989dd0aa28fbac1e2580d032bfe11c4c
+          ref: b6ea0cf9765974197b40d2466256c1c26af27800
           persist-credentials: false
-      - name: Numerical regressions
+
+      - name: Install the ARM toolchain
+        run: sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update && sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+
+      - name: Build NanoVNA-H4 firmware
+        run: make -j"$(nproc)" TARGET=F303
+
+      - name: Size report
         run: |
-          set -eux
-          for opt in -fno-fast-math -ffast-math; do
-            for name in h4_solt h4_transmission h4_solt_storage; do
-              gcc -std=c11 -O2 "$opt" -Wall -Wextra -Werror "tools/test_$name.c" -lm -o "/tmp/test_$name"
-              "/tmp/test_$name"
-            done
-          done
-      - name: Native storage regression
-        working-directory: tools/sim
-        run: |
-          set -eux
-          gcc -O1 -w -Istub -I../.. -I../../vna_modules -o storage_test storage_test.c -lm
-          gcc -O1 -w -DNANOVNA_F303 -DDT_H4_SOLT -Istub -I../.. -I../../vna_modules -o storage_test_h4 storage_test.c -lm
-          ./storage_test
-          ./storage_test_h4
-      - name: Legacy UI golden
-        working-directory: tools/sim
-        run: |
-          set -euxo pipefail
-          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -I../.. -I../../vna_modules -o dt_sim dt_sim.c ../../vna_modules/{dt_screens,dt_gfx,dt_fonts}.c -lm
-          mkdir -p out
-          ASAN_OPTIONS=detect_leaks=0 ./dt_sim --check h4_golden.txt | tee sim.log
-          grep -q "ALL PASSED" sim.log
-      - name: Focused bilingual H4 UI
-        working-directory: tools/sim
-        run: |
-          set -euxo pipefail
-          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -DDT_H4_SOLT -I../.. -I../../vna_modules -o dt_sim_solt dt_sim.c ../../vna_modules/{dt_screens,dt_gfx,dt_fonts,dt_fonts_zh,dt_i18n}.c -lm
-          mkdir -p out
-          ASAN_OPTIONS=detect_leaks=0 ./dt_sim_solt | tee sim_solt.log
-          grep -q "ALL PASSED" sim_solt.log
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: h4-ui
-          path: tools/sim/out/
-  arm:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: Iu-yang1/NanoVNA-DipStick-cn
-          ref: ba735f11989dd0aa28fbac1e2580d032bfe11c4c
-          persist-credentials: false
-      - run: sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update && sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
-      - name: H4 build and memory
-        run: |
-          set -euxo pipefail
-          make -j"$(nproc)" TARGET=F303 | tee h4-build.log
           arm-none-eabi-size build/H4.elf
           heap=$(grep -oP '0x[0-9a-f]+(?=\s+__heap_base__ = )' build/H4.map | head -1)
-          ram=$((heap-0x20000000))
-          bin=$(stat -c %s build/H4.bin)
-          echo "Flash: $bin / 186368; fixed RAM: $ram / 32768"
-          test "$bin" -le 186368 && test "$ram" -le 32768
-          cp build/H4.bin build/H4.map .
-      - name: Host suite with toolchain
-        run: bash tools/host_tests.sh
-      - name: Lite regression
+          ram=$(( heap - 0x20000000 ))
+          echo "### Size" >> "$GITHUB_STEP_SUMMARY"
+          # The H4 image is in two parts around the stock calibration slot. This checks the
+          # parts, the .dfu and the .hex against each other and fails the build if they disagree.
+          python3 tools/check_h4_parts.py build > parts.txt || { cat parts.txt; exit 1; }
+          cat parts.txt
+          sed -n 's/^Part /- Part /p' parts.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "- Fixed RAM: $ram bytes (limit 32768, guaranteed on 128 KB-reporting H4s)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run the simulator tests
+        working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
         run: |
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -I../.. -I../../vna_modules -o dt_sim dt_sim.c \
+              ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
+          mkdir -p out
+          ./dt_sim --check h4_golden.txt | tee sim.log
+          grep -q "ALL PASSED" sim.log
+
+      - name: Run the simulator tests for the NanoVNA V2_2 port (DT_V2)
+        working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -DDT_V2 -I../.. -I../../vna_modules -o dt_sim_v2 dt_sim.c \
+              ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
+          mkdir -p out
+          ./dt_sim_v2 | tee sim_v2.log
+          grep -q "ALL PASSED" sim_v2.log
+
+      - name: Run the simulator tests for the NanoVNA-F V2 port (DT_FV2)
+        working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -DDT_V2 -DDT_FV2 -DDT_SCALE2=3 -I../.. -I../../vna_modules -I../../NANOVNA_F_V2 -o dt_sim_fv2 dt_sim.c \
+              ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../NANOVNA_F_V2/dt_fonts_x15.c -lm
+          mkdir -p out
+          ./dt_sim_fv2 | tee sim_fv2.log
+          grep -q "ALL PASSED" sim_fv2.log
+
+      - name: Run the simulator tests for the NanoVNA-F V2 Rev.C port (DT_FV2_REVC)
+        working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -DDT_V2 -DDT_FV2 -DDT_FV2_REVC -DDT_SCALE2=3 -I../.. -I../../vna_modules -I../../NANOVNA_F_V2 -o dt_sim_fv2_revc dt_sim.c \
+              ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../NANOVNA_F_V2/dt_fonts_x15.c -lm
+          mkdir -p out
+          ./dt_sim_fv2_revc | tee sim_fv2_revc.log
+          grep -q "ALL PASSED" sim_fv2_revc.log
+
+      - name: Run the DipStick Lite simulator tests
+        working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -o dtl_sim dtl_sim.c -lm
+          mkdir -p out_lite
+          ./dtl_sim --check lite_golden.txt | tee sim_lite.log
+          grep -q "ALL PASSED" sim_lite.log
+
+      - name: Run the calibration storage tests (H and H4 flash layouts)
+        working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize-recover=undefined -Istub -I../.. -I../../vna_modules -o storage_test storage_test.c -lm
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize-recover=undefined -DNANOVNA_F303 -Istub -I../.. -I../../vna_modules -o storage_test_h4 storage_test.c -lm
+          ./storage_test
+          ./storage_test_h4
+          gcc -O1 -w -DNANOVNA_F303 -Istub -I../.. -I../../vna_modules -ffunction-sections -fdata-sections -Wl,--gc-sections \
+              -o import_test import_test.c -lm
+          ./import_test
+
+      - name: Host unit tests (DSP, printf, analyzer) and ARG_F check
+        run: tools/host_tests.sh
+
+      - name: Build NanoVNA-F V3 host tuning check (v3check)
+        run: make -C NANOVNA_F_V2 v3check
+
+      - name: Python syntax check
+        run: python3 -m py_compile python/*.py tools/*.py
+
+      - name: Build DipStick Lite (NanoVNA-H)
+        run: |
+          cp build/H4.dfu build/H4.hex .
           make clean
           make -j"$(nproc)" TARGET=F072
-          bash tools/check_lite.sh build/H.elf
-      - uses: actions/upload-artifact@v4
-        if: always()
+          arm-none-eabi-size build/H.elf
+          echo "- DipStick Lite: $(stat -c %s build/H.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: DipStick Lite size report and symbol contract
+        run: tools/check_lite.sh build/H.elf
+
+      - name: Build DipStick Lite debug image (dtlog, dtstack)
+        run: make -j"$(nproc)" TARGET=F072 DT_DEBUG=1 BUILDDIR=build_dbg
+
+      - name: Build NanoVNA-F V2 (Rev.D, Rev.C), F V3, and NanoVNA-F firmware
+        run: |
+          make -C NANOVNA_F_V2 clean all
+          echo "- F V2 Rev.D: $(stat -c %s NANOVNA_F_V2/build/NanoVNA-FV2_DipStick-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
+          make -C NANOVNA_F_V2 clean all REVC=1
+          echo "- F V2 Rev.C: $(stat -c %s NANOVNA_F_V2/build/NanoVNA-FV2-RevC_DipStick-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
+          make -C NANOVNA_F_V2 clean all V3=1
+          echo "- F V3: $(stat -c %s NANOVNA_F_V2/build/NanoVNA-FV3_DipStick-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
+          make -C NANOVNA_F clean all dipstick
+          echo "- F check: $(stat -c %s NANOVNA_F/build/NanoVNA-F_DipStick-check-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
+          echo "- F DipStick: $(stat -c %s NANOVNA_F/build/NanoVNA-F_DipStick-V*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the firmware and screenshots
+        uses: actions/upload-artifact@v4
         with:
-          name: h4-build
+          name: firmware-and-screens
           path: |
-            H4.bin
-            H4.map
-            h4-build.log
+            H4.dfu
+            H4.hex
+            build/H.bin
+            tools/sim/out/
+            tools/sim/out_lite/
+          retention-days: 14
+
   audit:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           repository: Iu-yang1/NanoVNA-DipStick-cn
-          ref: ba735f11989dd0aa28fbac1e2580d032bfe11c4c
+          ref: b6ea0cf9765974197b40d2466256c1c26af27800
           persist-credentials: false
-      - name: Aislop tooling advisory
+      - name: Aislop advisory
         continue-on-error: true
         run: npx --yes aislop@0.10.2 scan tools --json
